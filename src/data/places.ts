@@ -1103,7 +1103,8 @@ export const PLACES: Place[] = [
     lat: 40.82,
     lng: 75.29,
     altitude: 3200,
-    image: cover('tash-rabat'),
+    image: img('tashRabatCover'),
+    gallery: [img('tashRabatGate'), img('tashRabatYurts'), img('tashRabatValley')],
     icon: 'fort',
     tags: ['Silk Road History', 'Mountains', 'Nomadic Culture', 'Photography'],
     popularity: 4,
@@ -1376,7 +1377,8 @@ export const PLACES: Place[] = [
     lat: 41.3333,
     lng: 72.9333,
     altitude: 1600,
-    image: cover('arslanbob'),
+    image: img('arslanbobCover'),
+    gallery: [img('arslanbobValley'), img('arslanbobWaterfall'), img('arslanbobPanorama')],
     icon: 'park',
     tags: ['Hiking', 'Nomadic Culture', 'Photography', 'Local Food'],
     popularity: 4,
@@ -1554,6 +1556,23 @@ export function findPlaceByName(name: string): Place | undefined {
   }
   return best?.place;
 }
+
+/** Authors and licenses of photos taken from Wikimedia Commons (shown on the photo). */
+const commons = (file: string, author: string, license: string) => ({
+  author,
+  license,
+  url: `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(file.replace(/ /g, '_'))}`,
+});
+export const PHOTO_CREDITS: Record<string, { author: string; license: string; url: string }> = {
+  [img('tashRabatCover')]: commons('Tash Rabat.JPG', 'WikiTofu', 'CC BY-SA 3.0 DE'),
+  [img('tashRabatGate')]: commons('Tash Rabat September 2012.jpg', 'Martin Jung', 'CC BY-SA 3.0'),
+  [img('tashRabatYurts')]: commons('Tash-Rabat Yurt Camp - panoramio.jpg', 'Raki_Man', 'CC BY 3.0'),
+  [img('tashRabatValley')]: commons('Landscape near Tash Rabat Kyrgyzstan.jpg', 'Laurent de Walick', 'CC BY 2.0'),
+  [img('arslanbobCover')]: commons('Walnut forest Arslanbob.jpg', 'Ekrem Canli', 'CC BY-SA 3.0'),
+  [img('arslanbobValley')]: commons('Arslanbob way to large waterfall.jpg', 'Kondephy', 'CC BY-SA 4.0'),
+  [img('arslanbobWaterfall')]: commons('Arslanbob-the big waterfall.jpg', 'Betta27', 'CC BY 4.0'),
+  [img('arslanbobPanorama')]: commons('Panorama in Arslanbob.jpg', 'surrealpenguin', 'CC BY-SA 2.0'),
+};
 
 /** Illustrated cover gradients for places without a photo. */
 export const REGION_GRADIENT: Record<RegionKey, string> = {

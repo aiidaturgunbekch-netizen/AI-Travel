@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useMemo, useState } from 'react';
 import type { DayItinerary, GeneratedItinerary } from '../types';
 import { useI18n } from '../i18n';
-import { PLACE_BY_ID, REGION_NAMES, findPlaceByName } from '../data/places';
+import { PLACE_BY_ID, REGION_NAMES, findPlaceByName, PHOTO_CREDITS } from '../data/places';
 import { apiPost, IS_STATIC_BUILD } from '../utils/api';
 import { FALLBACK_IMAGE } from '../engine/ai';
 import { useOnline } from '../store/online';
@@ -110,6 +110,16 @@ export const PassDetailsView: React.FC<PassDetailsViewProps> = ({
             <h2 className="text-[28px] md:text-[34px] font-extrabold text-white leading-tight">{name}</h2>
             {place && <p className="text-[14px] text-[#f5f3f0]">{place.tagline[language]}</p>}
           </div>
+          {PHOTO_CREDITS[images[photo]] && (
+            <a
+              href={PHOTO_CREDITS[images[photo]].url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="absolute top-3 left-3 max-w-[60%] truncate px-2 py-0.5 rounded-md bg-[#0e1e2e]/55 text-[10px] text-white/90 hover:underline"
+            >
+              © {PHOTO_CREDITS[images[photo]].author} · {PHOTO_CREDITS[images[photo]].license}
+            </a>
+          )}
           {images.length > 1 && (
             <div className="absolute top-3 right-3 flex gap-1.5" role="group" aria-label={t('details.photos')}>
               {images.map((_, i) => (
