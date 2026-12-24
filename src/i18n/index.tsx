@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, ReactNode } from
 import { en } from './translations/en';
 import { ru } from './translations/ru';
 import { ky } from './translations/ky';
+import { extraEn, extraRu, extraKy } from './translations/extra';
 
 export type Language = 'en' | 'ru' | 'ky';
 export type DisplayLanguageCode = 'EN' | 'RU' | 'KG';
@@ -21,9 +22,9 @@ export const REVERSE_LANGUAGE_MAP: Record<Language, DisplayLanguageCode> = {
 };
 
 const dictionaries: Record<Language, Record<string, string>> = {
-  en,
-  ru,
-  ky,
+  en: { ...en, ...extraEn },
+  ru: { ...ru, ...extraRu },
+  ky: { ...ky, ...extraKy },
 };
 
 interface I18nContextType {
@@ -51,6 +52,10 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     // "Use Russian as the default only if no previous language preference exists."
     return 'ru';
   });
+
+  useEffect(() => {
+    document.documentElement.lang = language === 'ky' ? 'ky' : language;
+  }, [language]);
 
   const setLanguage = (langInput: Language | DisplayLanguageCode) => {
     let nextLang: Language = 'ru';

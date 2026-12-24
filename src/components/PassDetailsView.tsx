@@ -1,888 +1,311 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { DESTINATION_DETAILS, resolveDestinationDetails } from '../data/mockData';
-import { DestinationDetail, DayItinerary, GeneratedItinerary } from '../types';
-import { copyDestinationShareText } from '../utils/shareUtils';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
+import type { DayItinerary, GeneratedItinerary } from '../types';
 import { useI18n } from '../i18n';
-import { apiPost } from '../utils/api';
+import { PLACE_BY_ID, REGION_NAMES, findPlaceByName } from '../data/places';
+import { apiPost, IS_STATIC_BUILD } from '../utils/api';
+import { FALLBACK_IMAGE } from '../engine/ai';
+import { useOnline } from '../store/online';
+import { dayCoords } from '../utils/mapStops';
+
+const LeafletRouteMap = lazy(() => import('./LeafletRouteMap'));
 
 interface PassDetailsViewProps {
-  destinationId?: number;
+  placeId?: string;
   destinationName?: string;
   dayData?: DayItinerary;
   previousStop?: string;
   itinerary?: GeneratedItinerary;
+  isBookmarked: boolean;
+  onToggleBookmark: (placeId: string) => void;
   onBack: () => void;
+  onPlanHere: (placeId: string) => void;
   onShowToast: (msg: string, icon?: string) => void;
 }
 
+interface AiDetails {
+  overview?: string;
+  topThingsToSee?: string[];
+  practicalTips?: string[];
+  safetyAndRoadNotes?: string;
+  bestTimeToVisit?: string;
+  photoViewpointIdeas?: string;
+}
+
+const Fact: React.FC<{ icon: string; label: string; value: string }> = ({ icon, label, value }) => (
+  <div className="flex items-start gap-2.5 p-3 rounded-xl bg-white border border-[#e4e2df]/60">
+    <span className="material-symbols-outlined text-[20px] text-[#00696d] shrink-0" aria-hidden="true">{icon}</span>
+    <div className="flex flex-col min-w-0">
+      <dt className="text-[10px] uppercase font-bold text-[#5f6368]">{label}</dt>
+      <dd className="text-[13px] font-semibold text-[#000308] leading-snug">{value}</dd>
+    </div>
+  </div>
+);
+
 export const PassDetailsView: React.FC<PassDetailsViewProps> = ({
-  destinationId = 5,
+  placeId,
   destinationName,
   dayData,
   previousStop,
   itinerary,
-  onBack,
+  isBookmarked,
+  onToggleBookmark,
+  onPlanHere,
   onShowToast,
 }) => {
-  const { language, t } = useI18n();
-  const [isBookmarked, setIsBookmarked] = useState(false);
-  const [isPlanned, setIsPlanned] = useState(false);
-  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
-  const [customQuestion, setCustomQuestion] = useState('');
-  const [aiAnswer, setAiAnswer] = useState<string | null>(null);
-  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
-  const [loadingAi, setLoadingAi] = useState(false);
+  const { t, language } = useI18n();
+  const online = useOnline();
+  const place = useMemo(
+    () => (placeId ? PLACE_BY_ID[placeId] : undefined) ?? findPlaceByName(destinationName || dayData?.location || ''),
+    [placeId, destinationName, dayData]
+  );
+  const [ai, setAi] = useState<AiDetails | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [photo, setPhoto] = useState(0);
 
-  // Initial canonical or resolved destination data
-  const initialData = useMemo(() => {
-    if (destinationName || dayData) {
-      return resolveDestinationDetails(destinationName, dayData, previousStop, itinerary);
-    }
-    return DESTINATION_DETAILS[destinationId] || DESTINATION_DETAILS[5];
-  }, [destinationId, destinationName, dayData, previousStop, itinerary]);
+  const name = place?.name[language] ?? destinationName ?? dayData?.location ?? '';
+  const gallery = [place?.image, ...(place?.gallery ?? []), dayData?.image].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
+  const images = gallery.length ? gallery : [FALLBACK_IMAGE];
+  const coords = place ? { lat: place.lat, lng: place.lng } : dayData ? dayCoords(dayData) : null;
+  const seasonText = place
+    ? place.season[0] === 1 && place.season[1] === 12
+      ? t('details.allYear')
+      : `${t(`month.${place.season[0]}`)} – ${t(`month.${place.season[1]}`)}`
+    : null;
+  const tier = itinerary?.params?.budgetTier?.startsWith('Budget') ? 'budget' : itinerary?.params?.budgetTier?.startsWith('Signature') ? 'luxury' : 'comfort';
+  const aiAvailable = !IS_STATIC_BUILD && online;
 
-  const [destination, setDestination] = useState<DestinationDetail>(initialData);
-
-  // Re-synchronize when props change
-  useEffect(() => {
-    const updated = resolveDestinationDetails(destinationName, dayData, previousStop, itinerary);
-    setDestination(updated);
-    setActivePhotoIdx(0);
-  }, [destinationName, dayData, previousStop, itinerary]);
-
-  // Fetch real dynamic Gemini AI details for any selected destination with current language
-  useEffect(() => {
-    let isCancelled = false;
-    const currentName = destination.name;
-    if (!currentName) return;
-
-    setLoadingAi(true);
-
-    apiPost<any>('/api/destination/details', {
-        destinationName: currentName,
-        region: destination.region,
-        dayNumber: dayData?.dayNumber || destination.dayNumber || 1,
-        previousStop: previousStop || destination.previousStop || '',
-        transportation: dayData?.transportation || itinerary?.transportationSummary || 'Car (4x4 Rental)',
-        travelStyle: itinerary?.travelStyle || 'Comfort',
+  const askAi = async () => {
+    setAiLoading(true);
+    try {
+      const data = await apiPost<any>('/api/destination/details', {
+        destinationName: place?.name.en ?? name,
+        region: place ? REGION_NAMES[place.region].en : '',
+        dayNumber: dayData?.dayNumber || 1,
+        previousStop: previousStop || '',
+        transportation: dayData?.transportation || itinerary?.params?.preferredTransportation || 'Car',
+        travelStyle: itinerary?.params?.travelStyle || 'Comfort',
         currency: itinerary?.currency || 'USD',
-        existingSubtitle: dayData?.subtitle || destination.description,
+        existingSubtitle: dayData?.subtitle || place?.summary[language] || '',
         language,
-    })
-      .then((data) => {
-        if (isCancelled) return;
-        setLoadingAi(false);
-        if (data?.success && data.details) {
-          const d = data.details;
-          setDestination((prev) => ({
-            ...prev,
-            name: d.destinationName || prev.name,
-            nativeName: d.nativeName || prev.nativeName,
-            region: d.region || prev.region,
-            description: d.overview || prev.description,
-            altitude: d.altitude || prev.altitude,
-            coordinates: d.coordinates || prev.coordinates,
-            duration: d.recommendedDuration || prev.duration,
-            expectedCost: d.estimatedExpenses || prev.expectedCost,
-            howToGetThere: d.howToGetThere || prev.howToGetThere,
-            approxTravelTimeAndDistance: d.approxTravelTimeAndDistance || prev.approxTravelTimeAndDistance,
-            season: d.bestTimeToVisit || prev.season,
-            safetyAndRoadNotes: d.safetyAndRoadNotes || prev.safetyAndRoadNotes,
-            photoViewpointIdeas: d.photoViewpointIdeas || prev.photoViewpointIdeas,
-            topThingsToSee: Array.isArray(d.topThingsToSee) && d.topThingsToSee.length > 0
-              ? d.topThingsToSee
-              : prev.topThingsToSee,
-            budgetBreakdown: d.budgetBreakdown || prev.budgetBreakdown,
-            practicalTips: Array.isArray(d.practicalTips) && d.practicalTips.length > 0
-              ? d.practicalTips
-              : prev.practicalTips,
-            curatedExperiences: Array.isArray(d.recommendedActivities) && d.recommendedActivities.length > 0
-              ? d.recommendedActivities.map((act: any, idx: number) => ({
-                  title: act.title,
-                  duration: act.duration || '1–2 hrs',
-                  description: act.description,
-                  tags: Array.isArray(act.tags) ? act.tags : ['Activity'],
-                  image: prev.gallery[idx % prev.gallery.length] || prev.coverImage,
-                  icon: act.icon || 'explore',
-                }))
-              : prev.curatedExperiences,
-            isAiEnhanced: true,
-          }));
-        }
-      })
-      .catch((err) => {
-        if (isCancelled) return;
-        setLoadingAi(false);
-        console.warn('Destination details fetch notice:', err.message);
       });
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [destination.name, dayData, previousStop, itinerary, language]);
-
-  const galleryImages =
-    destination.gallery && destination.gallery.length > 0
-      ? destination.gallery
-      : [destination.coverImage];
-
-  const handleBookmarkToggle = () => {
-    const next = !isBookmarked;
-    setIsBookmarked(next);
-    onShowToast(
-      next
-        ? t('details.savedToast', { name: destination.name })
-        : t('details.removedToast', { name: destination.name }),
-      next ? 'bookmark' : 'bookmark_border'
-    );
-  };
-
-  const handlePlanToggle = () => {
-    const next = !isPlanned;
-    setIsPlanned(next);
-    onShowToast(
-      next
-        ? t('details.markedActiveToast', { name: destination.name })
-        : t('details.removedActiveToast'),
-      next ? 'done' : 'remove'
-    );
-  };
-
-  const handleAskPredefined = (topic: string) => {
-    if (topic === 'photography') {
-      setAiAnswer(
-        destination.photoViewpointIdeas ||
-          destination.guideTips?.photoTip ||
-          `Early morning between 6:30 AM and 8:30 AM and late afternoon golden hour provide the best lighting on ${destination.name}.`
-      );
-    } else if (topic === 'local') {
-      setAiAnswer(
-        destination.guideTips?.localTip ||
-          `Local guesthouses, yurt stays, and guides can be arranged with resident Kyrgyz families at ${destination.name}. Cash Som is preferred.`
-      );
-    } else {
-      setAiAnswer(
-        destination.safetyAndRoadNotes ||
-          destination.practicalInfo?.roadAccess ||
-          `Paved road for the main highway section; high clearance 4WD recommended for mountain canyon tracks.`
-      );
+      if (data?.success && data.details) setAi(data.details);
+      else onShowToast(t(data?.code === 'NO_API_KEY' ? 'error.noKey' : 'details.aiFailed'), 'cloud_off');
+    } catch {
+      onShowToast(t('details.aiFailed'), 'cloud_off');
+    } finally {
+      setAiLoading(false);
     }
   };
-
-  const handleAskCustom = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!customQuestion.trim()) return;
-    setAiAnswer(
-      `Based on local guide notes for ${destination.name}: best travel season is ${destination.season}. ${destination.safetyAndRoadNotes || 'Roads are accessible with careful mountain driving.'} Local residents offer warm Kyrgyz hospitality and traditional tea.`
-    );
-    setCustomQuestion('');
-  };
-
-  const handleNextPhoto = () => {
-    setActivePhotoIdx((prev) => (prev + 1) % galleryImages.length);
-  };
-
-  // Top things to see fallback
-  const topThings = destination.topThingsToSee && destination.topThingsToSee.length > 0
-    ? destination.topThingsToSee
-    : [
-        `Scenic viewpoints across ${destination.name}`,
-        'Local nomadic cultural heritage & felt crafts',
-        'Pristine Tian Shan alpine rivers and ridges',
-      ];
-
-  // Practical tips fallback
-  const practicalTipsList = destination.practicalTips && destination.practicalTips.length > 0
-    ? destination.practicalTips
-    : [
-        'Carry local cash in Kyrgyz Som (KGS) as card terminals are rare outside major cities.',
-        'Sturdy hiking shoes or trekking boots with good ankle support recommended.',
-        'Pack warm layers and a windproof jacket as mountain weather changes quickly.',
-        'Respect local traditions; ask permission before photographing shepherds or families.',
-      ];
 
   return (
-    <div className="flex flex-col w-full pb-24">
-      {/* Navigation Return Bar */}
-      <div className="flex items-center justify-between mb-3 px-1">
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white shadow-xs border border-[#e4e2df] text-[12px] font-bold text-[#0e1e2e] hover:bg-[#f5f3f0] active:scale-95 transition-all cursor-pointer"
-        >
-          <span className="material-symbols-outlined text-[16px] text-[#00696d]">arrow_back</span>
-          <span>{t('details.back')}</span>
-        </button>
-
-        <div className="flex items-center gap-2">
-          {loadingAi && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#00696d]/10 text-[#00696d] text-[10px] font-bold animate-pulse">
-              <span className="material-symbols-outlined text-[12px]">sync</span>
-              <span>{t('details.refining')}</span>
-            </span>
-          )}
-          {destination.isAiEnhanced && !loadingAi && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#00696d]/10 text-[#00696d] text-[10px] font-bold">
-              <span className="material-symbols-outlined text-[13px]">auto_awesome</span>
-              <span>{t('details.verified')}</span>
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Hero Gallery Section */}
-      <div className="relative w-full rounded-2xl overflow-hidden shadow-md">
-        <div
-          onClick={handleNextPhoto}
-          className="w-full h-72 bg-cover bg-center transition-transform duration-700 hover:scale-105 cursor-pointer relative"
-          style={{
-            backgroundImage: `url('${galleryImages[activePhotoIdx]}')`,
-          }}
-        >
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0e1e2e]/85 via-[#0e1e2e]/25 to-transparent"></div>
-        </div>
-
-        {/* Floating Action Pills (Top of Card) */}
-        <div className="absolute top-3 left-3 right-3 flex items-center justify-between pointer-events-auto">
-          <div className="flex items-center gap-2">
-            {destination.isRatingVerified && destination.rating && (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 backdrop-blur-md shadow-xs border border-white/40">
-                <span
-                  className="material-symbols-outlined text-[16px] text-[#eec14b]"
-                  style={{ fontVariationSettings: "'FILL' 1" }}
-                >
-                  star
-                </span>
-                <span className="text-[11px] font-bold text-[#1b1c1a] uppercase tracking-wider">
-                  {destination.rating} {destination.reviewCount ? `(${destination.reviewCount} reviews)` : ''}
-                </span>
-              </div>
-            )}
-            {!destination.isRatingVerified && (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 backdrop-blur-md shadow-xs border border-white/40">
-                <span className="material-symbols-outlined text-[15px] text-[#00696d]">
-                  explore
-                </span>
-                <span className="text-[11px] font-bold text-[#1b1c1a] uppercase tracking-wider">
-                  {t('details.highlightStop')}
-                </span>
-              </div>
-            )}
+    <div className="flex flex-col w-full gap-5 pb-6">
+      {/* Gallery */}
+      <section className="relative w-full rounded-2xl overflow-hidden shadow-lg">
+        <div className="relative h-64 md:h-80">
+          <img src={images[photo]} alt={name} className="w-full h-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0e1e2e]/90 via-transparent to-transparent" />
+          <div className="absolute bottom-4 left-4 right-4 flex flex-col gap-1">
+            {place && <span className="text-[12px] font-bold text-[#94f2f7] uppercase tracking-wider">{REGION_NAMES[place.region][language]}</span>}
+            <h2 className="text-[28px] md:text-[34px] font-extrabold text-white leading-tight">{name}</h2>
+            {place && <p className="text-[14px] text-[#f5f3f0]">{place.tagline[language]}</p>}
           </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleBookmarkToggle}
-              aria-label="Bookmark"
-              className="w-9 h-9 rounded-full bg-white/90 backdrop-blur-md flex items-center justify-center text-[#000308] shadow-sm hover:bg-white active:scale-95 transition-all cursor-pointer"
-            >
-              <span
-                className={`material-symbols-outlined text-[18px] ${
-                  isBookmarked ? 'text-[#00696d]' : ''
-                }`}
-                style={isBookmarked ? { fontVariationSettings: "'FILL' 1" } : undefined}
-              >
-                {isBookmarked ? 'bookmark' : 'bookmark_border'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={async () => {
-                await copyDestinationShareText(destination);
-                onShowToast(t('details.sharedToast', { name: destination.name }), 'share');
-              }}
-              aria-label="Share"
-              className="w-9 h-9 rounded-full bg-white/90 backdrop-blur-md flex items-center justify-center text-[#000308] shadow-sm hover:bg-white active:scale-95 transition-all cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[18px]">ios_share</span>
-            </button>
-          </div>
+          {images.length > 1 && (
+            <div className="absolute top-3 right-3 flex gap-1.5" role="group" aria-label={t('details.photos')}>
+              {images.map((_, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setPhoto(i)}
+                  aria-label={t('details.photoN', { n: i + 1 })}
+                  aria-pressed={photo === i}
+                  className={`w-2.5 h-2.5 rounded-full border border-white ${photo === i ? 'bg-[#fff]' : 'bg-[#fff]/30'}`}
+                />
+              ))}
+            </div>
+          )}
         </div>
+      </section>
 
-        {/* Image Footer Meta Glass */}
-        <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between">
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#00696d] text-white text-[11px] font-bold uppercase tracking-wider shadow-sm">
-            <span className="material-symbols-outlined text-[14px]">landscape</span>
-            {t('details.featured')}
-          </span>
-
+      {/* Actions */}
+      <div className="flex gap-2">
+        {place && (
+          <button type="button" onClick={() => onPlanHere(place.id)} className="btn-primary flex-1">
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">add_road</span>
+            {t('details.planHere')}
+          </button>
+        )}
+        {place && (
           <button
             type="button"
-            onClick={handleNextPhoto}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/85 backdrop-blur-md text-[#1b1c1a] text-[11px] font-bold cursor-pointer"
+            onClick={() => onToggleBookmark(place.id)}
+            aria-pressed={isBookmarked}
+            className="icon-btn"
+            aria-label={t(isBookmarked ? 'details.unbookmark' : 'details.bookmark')}
+            title={t(isBookmarked ? 'details.unbookmark' : 'details.bookmark')}
           >
-            <span className="material-symbols-outlined text-[14px]">photo_library</span>
-            <span>
-              {activePhotoIdx + 1} / {galleryImages.length}
-            </span>
+            <span className={`material-symbols-outlined text-[22px] ${isBookmarked ? 'fill text-[#00696d]' : ''}`} aria-hidden="true">bookmark</span>
           </button>
-        </div>
+        )}
       </div>
 
-      {/* 1. Destination Name & 2. Region / Location */}
-      <div className="flex flex-col mt-4 mb-3">
-        <div className="flex items-center gap-1.5 text-[#00696d] text-[12px] font-bold mb-1">
-          <span className="material-symbols-outlined text-[18px]">location_on</span>
-          <span>{destination.region}</span>
-        </div>
-
-        <h2 className="text-[28px] font-extrabold text-[#000308] tracking-tight leading-tight">
-          {destination.name}
-        </h2>
-
-        <div className="flex items-center gap-2 mt-1">
-          {destination.nativeName && (
-            <span className="text-[13px] text-[#74777d]">{destination.nativeName}</span>
-          )}
-          {destination.statusBadge && (
-            <>
-              <span className="w-1 h-1 rounded-full bg-[#c4c6cc]"></span>
-              <span className="text-[11px] font-bold uppercase text-[#00696d] tracking-wider bg-[#94f2f7]/50 px-2 py-0.5 rounded-full">
-                {destination.statusBadge}
-              </span>
-            </>
-          )}
-        </div>
-
-        {/* 3. Short Overview */}
-        <p className="text-[14px] text-[#44474c] mt-2.5 leading-relaxed bg-[#f5f3f0] p-3.5 rounded-xl border border-[#e4e2df]/60">
-          {destination.description}
-        </p>
-      </div>
-
-      {/* Key Facts Bento Grid (6. Duration, 7. Cost, 11. Season, Altitude) */}
-      <div className="grid grid-cols-2 gap-2 my-2">
-        {/* Season / Best Time to Visit */}
-        <div className="flex flex-col p-3 rounded-xl bg-white shadow-xs border border-[#e4e2df]/70">
-          <div className="flex items-center gap-1.5 text-[#00696d] mb-1">
-            <span className="material-symbols-outlined text-[18px]">calendar_month</span>
-            <span className="text-[11px] uppercase font-bold text-[#74777d]">{t('details.bestSeason')}</span>
-          </div>
-          <p className="text-[16px] font-bold text-[#000308] tracking-tight leading-tight">
-            {destination.season}
-          </p>
-          <span className="text-[11px] text-[#74777d] mt-0.5">{t('details.optimalWeather')}</span>
-        </div>
-
-        {/* Recommended Duration */}
-        <div className="flex flex-col p-3 rounded-xl bg-white shadow-xs border border-[#e4e2df]/70">
-          <div className="flex items-center gap-1.5 text-[#00696d] mb-1">
-            <span className="material-symbols-outlined text-[18px]">timer</span>
-            <span className="text-[11px] uppercase font-bold text-[#74777d]">{t('details.timeToSpend')}</span>
-          </div>
-          <p className="text-[16px] font-bold text-[#000308] tracking-tight leading-tight">
-            {destination.duration}
-          </p>
-          <span className="text-[11px] text-[#74777d] mt-0.5">{t('details.recommendedStay')}</span>
-        </div>
-
-        {/* Estimated Local Expenses */}
-        <div className="flex flex-col p-3 rounded-xl bg-white shadow-xs border border-[#e4e2df]/70">
-          <div className="flex items-center gap-1.5 text-[#00696d] mb-1">
-            <span className="material-symbols-outlined text-[18px]">payments</span>
-            <span className="text-[11px] uppercase font-bold text-[#74777d]">{t('details.estExpenses')}</span>
-          </div>
-          <p className="text-[16px] font-bold text-[#000308] tracking-tight leading-tight">
-            {destination.expectedCost}
-          </p>
-          <span className="text-[11px] text-[#74777d] mt-0.5">{t('details.perPersonDay')}</span>
-        </div>
-
-        {/* Altitude */}
-        <div className="flex flex-col p-3 rounded-xl bg-white shadow-xs border border-[#e4e2df]/70">
-          <div className="flex items-center gap-1.5 text-[#00696d] mb-1">
-            <span className="material-symbols-outlined text-[18px]">altitude</span>
-            <span className="text-[11px] uppercase font-bold text-[#74777d]">{t('details.altitude')}</span>
-          </div>
-          <p className="text-[16px] font-bold text-[#000308] tracking-tight leading-tight">
-            {destination.altitude}
-          </p>
-          <span className="text-[11px] text-[#74777d] mt-0.5">{t('details.tianShan')}</span>
-        </div>
-      </div>
-
-      {/* 8. How to get there from previous stop & 9. Approx Travel Time/Distance */}
-      {(destination.howToGetThere || destination.approxTravelTimeAndDistance || destination.previousStop) && (
-        <div className="flex flex-col my-2 p-4 rounded-2xl bg-white shadow-xs border border-[#e4e2df]/80">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-[#00696d] text-[20px]">
-                directions_car
-              </span>
-              <h3 className="text-[16px] font-bold text-[#000308]">
-                {destination.previousStop
-                  ? t('details.howToGetFrom', { from: destination.previousStop })
-                  : t('details.howToGetHere')}
-              </h3>
-            </div>
-            {destination.approxTravelTimeAndDistance && (
-              <span className="px-2.5 py-1 rounded-full bg-[#00696d]/10 text-[#00696d] text-[11px] font-bold">
-                {destination.approxTravelTimeAndDistance}
-              </span>
+      {/* This day */}
+      {dayData && (
+        <section className="rounded-2xl bg-[#94f2f7]/20 border border-[#00696d]/20 p-4 flex flex-col gap-2" aria-labelledby="thisday-h">
+          <h3 id="thisday-h" className="text-[12px] font-bold uppercase tracking-wider text-[#00696d]">
+            {t('details.yourDay', { n: dayData.dayNumber })}
+          </h3>
+          <p className="text-[14px] font-semibold text-[#000308]">{dayData.subtitle}</p>
+          <ul className="text-[13px] text-[#44474c] flex flex-col gap-1">
+            {previousStop && (
+              <li>
+                <b>{t('details.from')}:</b> {previousStop} · {dayData.distanceTime}
+              </li>
             )}
-          </div>
-
-          <p className="text-[13px] text-[#44474c] leading-relaxed">
-            {destination.howToGetThere ||
-              `Follow scenic regional mountain routes into ${destination.name}. Drive times vary depending on mountain pass weather.`}
-          </p>
-
-          {/* 12. Safety and road conditions */}
-          {destination.safetyAndRoadNotes && (
-            <div className="mt-3 p-3 rounded-xl bg-[#fff8e1] border border-[#ffe082]/60 flex items-start gap-2.5">
-              <span className="material-symbols-outlined text-[#b78103] text-[18px] shrink-0 mt-0.5">
-                warning
-              </span>
-              <div className="flex flex-col">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#795548]">
-                  {t('details.roadAdvisory')}
-                </span>
-                <p className="text-[12px] text-[#5d4037] mt-0.5 leading-snug">
-                  {destination.safetyAndRoadNotes}
-                </p>
-              </div>
-            </div>
-          )}
-        </div>
+            {dayData.transportation && <li>🚗 {dayData.transportation}</li>}
+            {dayData.accommodation && <li>🛏 {dayData.accommodation}</li>}
+            {dayData.cost && <li>💵 {dayData.cost}</li>}
+          </ul>
+        </section>
       )}
 
-      {/* 4. Top Things to See */}
-      <div className="flex flex-col my-3">
-        <div className="flex items-center justify-between mb-2 px-1">
-          <h3 className="text-[18px] font-bold text-[#000308] tracking-tight">
-            {t('details.topThings')}
-          </h3>
-          <span className="text-[11px] font-bold text-[#00696d] uppercase">
-            {t('details.highlights', { count: topThings.length })}
-          </span>
-        </div>
+      {place && (
+        <>
+          <p className="text-[15px] text-[#1b1c1a] leading-relaxed">{place.summary[language]}</p>
 
-        <div className="flex flex-col gap-2">
-          {topThings.map((thing, idx) => (
-            <div
-              key={idx}
-              className="flex items-start gap-3 p-3 rounded-xl bg-white shadow-xs border border-[#e4e2df]/60"
-            >
-              <div className="w-7 h-7 rounded-lg bg-[#00696d]/10 text-[#00696d] flex items-center justify-center shrink-0 mt-0.5 font-bold text-[12px]">
-                {idx + 1}
-              </div>
-              <div className="flex flex-col">
-                <p className="text-[13px] font-bold text-[#1b1c1a]">{thing}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <Fact icon="terrain" label={t('details.altitude')} value={`${place.altitude.toLocaleString(language)} ${t('common.m')}`} />
+            <Fact icon="schedule" label={t('details.timeNeeded')} value={place.timeNeeded[language]} />
+            <Fact icon="calendar_month" label={t('details.season')} value={seasonText!} />
+            <Fact icon={place.needs4x4 ? 'off_road' : 'directions_car'} label={t('details.road')} value={place.road[language]} />
+          </dl>
 
-      {/* 5. Recommended Activities */}
-      <div className="flex flex-col my-3">
-        <div className="flex items-center justify-between mb-2 px-1">
-          <h3 className="text-[18px] font-bold text-[#000308] tracking-tight">
-            {t('details.curatedExp')}
-          </h3>
-          <span className="text-[11px] font-bold text-[#00696d] uppercase">
-            {t('details.curatedSubtitle')}
-          </span>
-        </div>
-
-        <div className="flex flex-col gap-2.5">
-          {destination.curatedExperiences.map((exp, idx) => (
-            <div
-              key={idx}
-              onClick={() => onShowToast(t('details.selectedActivityToast', { title: exp.title }), 'location_on')}
-              className="flex items-center gap-3 p-3 rounded-xl bg-white shadow-xs border border-[#e4e2df]/60 hover:bg-[#f5f3f0] transition-colors cursor-pointer"
-            >
-              <div
-                className="w-16 h-16 rounded-lg bg-cover bg-center shrink-0 overflow-hidden"
-                style={{ backgroundImage: `url('${exp.image || destination.coverImage}')` }}
-              ></div>
-              <div className="flex flex-col min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1">
-                  <h4 className="text-[13px] font-bold text-[#1b1c1a] truncate">
-                    {exp.title}
-                  </h4>
-                  <span className="text-[11px] font-bold text-[#00696d] shrink-0">
-                    {exp.duration}
+          <section aria-labelledby="todo-h" className="flex flex-col gap-2">
+            <h3 id="todo-h" className="text-[18px] font-bold text-[#000308]">
+              {t('details.whatToDo')}
+            </h3>
+            <ul className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {place.activities.map((a, i) => (
+                <li key={i} className="flex items-start gap-3 p-3 rounded-xl bg-white border border-[#e4e2df]/60">
+                  <span className="w-9 h-9 rounded-lg bg-[#00696d]/10 text-[#00696d] flex items-center justify-center shrink-0" aria-hidden="true">
+                    <span className="material-symbols-outlined text-[20px]">{a.icon}</span>
                   </span>
-                </div>
-                <p className="text-[12px] text-[#44474c] line-clamp-2 mt-0.5">
-                  {exp.description}
-                </p>
-                {exp.tags && exp.tags.length > 0 && (
-                  <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                    {exp.tags.map((tag, tIdx) => (
-                      <span
-                        key={tIdx}
-                        className="text-[10px] font-bold uppercase text-[#74777d] bg-[#f5f3f0] px-1.5 py-0.5 rounded"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+                  <span className="flex flex-col">
+                    <span className="text-[14px] font-bold text-[#000308]">{a.title[language]}</span>
+                    <span className="text-[13px] text-[#44474c] leading-snug">{a.desc[language]}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
 
-      {/* 13. Suggested Photo & Viewpoint Ideas */}
-      <div className="flex flex-col rounded-2xl bg-[#0e1e2e] text-white p-4 my-3 shadow-md relative overflow-hidden">
-        <div className="absolute -top-12 -right-12 w-36 h-36 bg-[#94f2f7]/20 rounded-full blur-2xl pointer-events-none"></div>
+          <section aria-labelledby="stay-h" className="flex flex-col gap-2">
+            <h3 id="stay-h" className="text-[18px] font-bold text-[#000308]">
+              {t('details.whereToStay')}
+            </h3>
+            <ul className="flex flex-col gap-2">
+              {(['budget', 'comfort', 'luxury', 'yurt'] as const)
+                .filter((k) => place.stays[k])
+                .map((k) => (
+                  <li key={k} className={`p-3 rounded-xl border ${k === tier ? 'border-[#00696d] bg-[#00696d]/6' : 'border-[#e4e2df]/60 bg-white'}`}>
+                    <span className="text-[11px] font-bold uppercase text-[#00696d]">{t(`details.stay.${k}`)}</span>
+                    <p className="text-[13px] text-[#1b1c1a] leading-snug mt-0.5">{place.stays[k]![language]}</p>
+                  </li>
+                ))}
+            </ul>
+          </section>
 
-        <div className="flex items-center justify-between mb-3 relative z-10">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-[#00696d] flex items-center justify-center text-white shadow-sm">
-              <span className="material-symbols-outlined text-[18px]">camera_alt</span>
-            </div>
-            <div>
-              <span className="text-[15px] font-bold text-white leading-none block">
-                {t('details.photoIdeas')}
-              </span>
-              <p className="text-[10px] font-bold text-[#77d5da] uppercase tracking-wider mt-0.5">
-                {t('details.localGuide')}
-              </p>
-            </div>
-          </div>
-          <span className="px-2 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-bold uppercase">
-            {t('details.scenicSpots')}
-          </span>
-        </div>
-
-        <div className="space-y-2 relative z-10">
-          <div className="flex items-start gap-2.5 p-3 rounded-xl bg-white/10 backdrop-blur-md">
-            <span className="material-symbols-outlined text-[#94f2f7] text-[20px] shrink-0 mt-0.5">
-              wb_twilight
-            </span>
-            <div className="flex flex-col">
-              <p className="text-[13px] font-bold text-[#94f2f7]">{t('details.vantagePoint')}</p>
-              <p className="text-[12px] text-[#e4e2df] mt-0.5 leading-relaxed">
-                {destination.photoViewpointIdeas ||
-                  destination.guideTips?.photoTip ||
-                  'Ascend surrounding ridges at 5:00 PM for warm golden lighting across the mountains.'}
-              </p>
-            </div>
-          </div>
-
-          {destination.guideTips?.localTip && (
-            <div className="flex items-start gap-2.5 p-3 rounded-xl bg-white/10 backdrop-blur-md">
-              <span className="material-symbols-outlined text-[#ffdf98] text-[20px] shrink-0 mt-0.5">
-                handshake
-              </span>
-              <div className="flex flex-col">
-                <p className="text-[13px] font-bold text-[#ffdf98]">{t('details.culturalEtiquette')}</p>
-                <p className="text-[12px] text-[#e4e2df] mt-0.5 leading-relaxed">
-                  {destination.guideTips.localTip}
-                </p>
-              </div>
-            </div>
+          {place.tips.length > 0 && (
+            <section aria-labelledby="ptips-h" className="rounded-2xl bg-[#f5f3f0] p-4 flex flex-col gap-2">
+              <h3 id="ptips-h" className="text-[16px] font-bold text-[#000308] flex items-center gap-2">
+                <span className="material-symbols-outlined text-[20px] text-[#00696d]" aria-hidden="true">lightbulb</span>
+                {t('details.tips')}
+              </h3>
+              <ul className="flex flex-col gap-1.5">
+                {place.tips.map((tip, i) => (
+                  <li key={i} className="flex gap-2 text-[13px] text-[#44474c] leading-relaxed">
+                    <span className="material-symbols-outlined text-[16px] text-[#00696d] mt-0.5 shrink-0" aria-hidden="true">check_circle</span>
+                    {tip[language]}
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
-        </div>
+        </>
+      )}
 
-        <button
-          type="button"
-          onClick={() => setAiDrawerOpen(true)}
-          className="mt-3 w-full py-2.5 rounded-xl bg-[#00696d] hover:bg-[#00696d]/90 text-white text-[12px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-        >
-          <span className="material-symbols-outlined text-[16px]">chat</span>
-          <span>{t('details.askAiGuide', { name: destination.name })}</span>
-        </button>
-      </div>
-
-      {/* 10. Practical Travel Tips */}
-      <div className="flex flex-col my-2 p-4 rounded-2xl bg-[#efeeeb] shadow-xs border border-[#e4e2df]/70">
-        <h3 className="text-[16px] font-bold text-[#000308] tracking-tight mb-2.5 flex items-center gap-2">
-          <span className="material-symbols-outlined text-[#00696d] text-[20px]">info</span>
-          <span>{t('details.practicalTips')}</span>
-        </h3>
-
-        <div className="flex flex-col gap-2">
-          {practicalTipsList.map((tip, idx) => (
-            <div key={idx} className="flex items-start gap-2">
-              <span className="material-symbols-outlined text-[#00696d] text-[16px] shrink-0 mt-0.5">
-                check_circle
+      {!place && dayData && dayData.activities.length > 0 && (
+        <ul className="flex flex-col gap-2">
+          {dayData.activities.map((a, i) => (
+            <li key={i} className="flex items-start gap-3 p-3 rounded-xl bg-white border border-[#e4e2df]/60">
+              <span className="material-symbols-outlined text-[20px] text-[#00696d]" aria-hidden="true">{a.icon}</span>
+              <span className="flex flex-col">
+                <span className="text-[14px] font-bold text-[#000308]">{a.title}</span>
+                <span className="text-[13px] text-[#44474c]">{a.description}</span>
               </span>
-              <p className="text-[12px] text-[#44474c] leading-snug">{tip}</p>
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
+      )}
 
-        {destination.coordinates && (
-          <div className="mt-3 pt-2.5 border-t border-[#e4e2df] flex items-center gap-2 text-[11px] text-[#74777d]">
-            <span className="material-symbols-outlined text-[16px] text-[#00696d]">explore</span>
-            <span>{t('details.gpsCoordinates')}: {destination.coordinates}</span>
-          </div>
-        )}
-
-        {/* Opening Hours (Only displayed when verified) */}
-        {destination.isOpeningHoursVerified && destination.openingHours && (
-          <div className="mt-2.5 pt-2.5 border-t border-[#e4e2df] flex items-center gap-2 text-[11px] text-[#74777d]">
-            <span className="material-symbols-outlined text-[16px] text-[#00696d]">schedule</span>
-            <span>
-              <strong className="text-[#0e1e2e]">{t('details.verifiedHours')}:</strong> {destination.openingHours}
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* 7. Enhanced Dedicated Estimated Budget Section */}
-      {(() => {
-        const breakdown = destination.budgetBreakdown;
-        const companions = itinerary?.travelersCount || 1;
-        const displayTotalPerPerson = breakdown?.totalPerPerson || (destination.expectedCost.includes('/person') ? destination.expectedCost : `${destination.expectedCost}/person`);
-        
-        return (
-          <div className="flex flex-col my-3 p-4 rounded-2xl bg-white shadow-xs border border-[#e4e2df]/80">
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-[#00696d]/10 text-[#00696d] flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[18px]">payments</span>
-                </div>
-                <div>
-                  <h3 className="text-[16px] font-bold text-[#000308] leading-tight">
-                    {t('details.budgetCard.title')}
-                  </h3>
-                  <p className="text-[11px] text-[#74777d]">
-                    {companions > 1
-                      ? t('details.budgetCard.subGroup', { count: companions })
-                      : t('details.budgetCard.subSingle')}
-                  </p>
-                </div>
-              </div>
-              <span className="px-2.5 py-1 rounded-full bg-[#f5f3f0] text-[#74777d] text-[10px] font-bold uppercase tracking-wider">
-                {t('details.budgetCard.badge')}
-              </span>
-            </div>
-
-            {/* Clean, readable responsive rows */}
-            <div className="flex flex-col divide-y divide-[#f0ede8] mt-1 text-[13px]">
-              {/* Entrance fee */}
-              <div className="flex items-center justify-between py-2.5 gap-3">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="material-symbols-outlined text-[16px] text-[#74777d] shrink-0">
-                    confirmation_number
-                  </span>
-                  <span className="text-[#44474c] font-medium truncate">{t('details.budgetCard.entrance')}</span>
-                  {breakdown?.isEntranceFeeVerified && (
-                    <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 shrink-0">
-                      {t('details.budgetCard.verified')}
-                    </span>
-                  )}
-                </div>
-                <span className="font-bold text-[#0e1e2e] text-right shrink-0">
-                  {breakdown?.entranceFee || t('details.freeAccess')}
-                </span>
-              </div>
-
-              {/* Transport */}
-              <div className="flex items-center justify-between py-2.5 gap-3">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="material-symbols-outlined text-[16px] text-[#74777d] shrink-0">
-                    directions_car
-                  </span>
-                  <span className="text-[#44474c] font-medium truncate">{t('details.budgetCard.transport')}</span>
-                </div>
-                <span className="font-bold text-[#0e1e2e] text-right shrink-0">
-                  {breakdown?.transport || '$10 – $20 (Fuel / transit est.)'}
-                </span>
-              </div>
-
-              {/* Meals */}
-              <div className="flex items-center justify-between py-2.5 gap-3">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="material-symbols-outlined text-[16px] text-[#74777d] shrink-0">
-                    restaurant
-                  </span>
-                  <span className="text-[#44474c] font-medium truncate">{t('details.budgetCard.meals')}</span>
-                </div>
-                <span className="font-bold text-[#0e1e2e] text-right shrink-0">
-                  {breakdown?.meals || '$10 – $18/person'}
-                </span>
-              </div>
-
-              {/* Accommodation */}
-              <div className="flex items-center justify-between py-2.5 gap-3">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="material-symbols-outlined text-[16px] text-[#74777d] shrink-0">
-                    bed
-                  </span>
-                  <span className="text-[#44474c] font-medium truncate">{t('details.budgetCard.accommodation')}</span>
-                </div>
-                <span className="font-bold text-[#0e1e2e] text-right shrink-0">
-                  {breakdown?.accommodation || 'Day excursion / Guesthouse est.'}
-                </span>
-              </div>
-
-              {/* Total estimated cost row */}
-              <div className="flex items-center justify-between py-3 gap-3 bg-[#f5f3f0]/50 -mx-4 px-4 rounded-xl mt-1">
-                <div className="flex flex-col min-w-0">
-                  <span className="text-[13px] font-bold text-[#000308]">
-                    {t('details.budgetCard.total')}
-                  </span>
-                  <span className="text-[10px] text-[#74777d]">
-                    {breakdown?.isGroupEstimate ? t('details.budgetCard.groupEst') : t('details.budgetCard.perPersonEst')}
-                  </span>
-                </div>
-                <div className="flex flex-col items-end shrink-0">
-                  <span className="text-[16px] font-extrabold text-[#00696d]">
-                    {displayTotalPerPerson}
-                  </span>
-                  {companions > 1 && (
-                    <span className="text-[10px] text-[#74777d]">
-                      ~${(parseInt(destination.expectedCost.replace(/\D+/g, '') || '25') * companions)} for {companions} people
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Budget advisory note */}
-            <p className="text-[11px] text-[#74777d] mt-2.5 leading-snug">
-              {breakdown?.notes || t('details.budgetCard.disclaimer')}
+      {/* AI enrichment (only when a server with a key is reachable) */}
+      {aiAvailable && !ai && (
+        <button type="button" onClick={askAi} disabled={aiLoading} className="btn-dark disabled:opacity-60">
+          <span className={`material-symbols-outlined text-[18px] text-[#ffdf98] ${aiLoading ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden="true">
+            {aiLoading ? 'progress_activity' : 'auto_awesome'}
+          </span>
+          {t(aiLoading ? 'details.aiLoading' : 'details.askAi')}
+        </button>
+      )}
+      {ai && (
+        <section aria-labelledby="ai-h" className="rounded-2xl border border-[#00696d]/30 bg-white p-4 flex flex-col gap-3">
+          <h3 id="ai-h" className="text-[16px] font-bold text-[#000308] flex items-center gap-2">
+            <span className="material-symbols-outlined fill text-[20px] text-[#00696d]" aria-hidden="true">auto_awesome</span>
+            {t('details.aiTitle')}
+          </h3>
+          {ai.overview && <p className="text-[14px] text-[#1b1c1a] leading-relaxed">{ai.overview}</p>}
+          {!!ai.topThingsToSee?.length && (
+            <ul className="list-disc pl-5 text-[13px] text-[#44474c] flex flex-col gap-1">
+              {ai.topThingsToSee.map((x, i) => (
+                <li key={i}>{x}</li>
+              ))}
+            </ul>
+          )}
+          {ai.safetyAndRoadNotes && (
+            <p className="text-[13px] text-[#5c4300] bg-[#fff9eb] rounded-xl p-2.5">
+              <b>{t('details.road')}:</b> {ai.safetyAndRoadNotes}
             </p>
+          )}
+          {!!ai.practicalTips?.length && (
+            <ul className="flex flex-col gap-1 text-[13px] text-[#44474c]">
+              {ai.practicalTips.map((x, i) => (
+                <li key={i}>• {x}</li>
+              ))}
+            </ul>
+          )}
+          <p className="text-[11px] text-[#5f6368]">{t('details.aiDisclaimer')}</p>
+        </section>
+      )}
+
+      {coords && (
+        <section aria-labelledby="where-h" className="flex flex-col gap-2">
+          <h3 id="where-h" className="text-[18px] font-bold text-[#000308]">
+            {t('details.onMap')}
+          </h3>
+          <div className="h-56 rounded-2xl overflow-hidden border border-[#e4e2df]/60">
+            <Suspense fallback={null}>
+              <LeafletRouteMap compact stops={[{ dayNumber: 1, label: '•', name, lat: coords.lat, lng: coords.lng }]} label={t('details.onMap')} />
+            </Suspense>
           </div>
-        );
-      })()}
-
-      {/* Sticky Bottom Action Bar */}
-      <div className="sticky bottom-2 w-full mt-4 z-40">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-3.5 rounded-2xl bg-white/95 backdrop-blur-xl shadow-xl border border-[#e4e2df]/80 gap-3">
-          <div className="flex items-baseline justify-between sm:justify-start gap-2 pl-0.5">
-            <span className="text-[11px] uppercase font-bold text-[#74777d]">
-              {t('details.sticky.label')}
-            </span>
-            <div className="flex items-baseline gap-1">
-              <span className="text-[17px] font-extrabold text-[#000308] tracking-tight">
-                {destination.expectedCost}
-              </span>
-              <span className="text-[11px] text-[#74777d]">{t('details.sticky.perPerson')}</span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={handlePlanToggle}
-              className={`flex-1 sm:flex-none h-11 px-4 rounded-xl text-[13px] font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap ${
-                isPlanned
-                  ? 'bg-[#94f2f7] text-[#007074]'
-                  : 'bg-[#eae8e5] hover:bg-[#e4e2df] text-[#000308]'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[17px]">
-                {isPlanned ? 'done' : 'bookmark'}
-              </span>
-              <span>{isPlanned ? t('details.sticky.saved') : t('details.sticky.save')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onBack}
-              className="flex-1 sm:flex-none h-11 px-5 rounded-xl bg-[#00696d] hover:bg-[#00696d]/90 text-white text-[13px] font-bold flex items-center justify-center gap-1.5 shadow-md transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-            >
-              <span className="material-symbols-outlined text-[18px]">arrow_back</span>
-              <span>{t('details.sticky.backToRoute')}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* AI Guide Drawer */}
-      {aiDrawerOpen && (
-        <div className="fixed inset-0 z-50 bg-[#000308]/60 backdrop-blur-sm flex flex-col justify-end animate-fadeIn">
-          <div className="bg-white rounded-t-3xl p-5 pb-8 flex flex-col space-y-4 max-w-lg mx-auto w-full shadow-2xl border-t border-[#00696d]/30">
-            <div className="w-12 h-1 bg-[#c4c6cc]/60 rounded-full mx-auto"></div>
-
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full bg-[#00696d] flex items-center justify-center text-white">
-                  <span className="material-symbols-outlined text-[18px]">auto_awesome</span>
-                </div>
-                <div>
-                  <h3 className="text-[16px] font-bold text-[#000308]">
-                    {t('drawer.title', { name: destination.name })}
-                  </h3>
-                  <span className="text-[12px] text-[#44474c]">
-                    {t('drawer.subtitle')}
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setAiDrawerOpen(false)}
-                className="w-8 h-8 rounded-full bg-[#efeeeb] flex items-center justify-center text-[#44474c] cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
-
-            {/* Quick Questions */}
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => handleAskPredefined('photography')}
-                className="w-full text-left p-2.5 rounded-xl bg-[#efeeeb] hover:bg-[#00696d]/10 text-[12px] font-semibold text-[#000308] transition-colors flex items-center justify-between cursor-pointer"
-              >
-                <span>{t('drawer.q1')}</span>
-                <span className="material-symbols-outlined text-[16px] text-[#00696d]">
-                  arrow_forward_ios
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleAskPredefined('local')}
-                className="w-full text-left p-2.5 rounded-xl bg-[#efeeeb] hover:bg-[#00696d]/10 text-[12px] font-semibold text-[#000308] transition-colors flex items-center justify-between cursor-pointer"
-              >
-                <span>{t('drawer.q2')}</span>
-                <span className="material-symbols-outlined text-[16px] text-[#00696d]">
-                  arrow_forward_ios
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleAskPredefined('roads')}
-                className="w-full text-left p-2.5 rounded-xl bg-[#efeeeb] hover:bg-[#00696d]/10 text-[12px] font-semibold text-[#000308] transition-colors flex items-center justify-between cursor-pointer"
-              >
-                <span>{t('drawer.q3')}</span>
-                <span className="material-symbols-outlined text-[16px] text-[#00696d]">
-                  arrow_forward_ios
-                </span>
-              </button>
-            </div>
-
-            {/* Answer Display */}
-            {aiAnswer && (
-              <div className="p-3.5 rounded-xl bg-[#00696d]/10 border border-[#00696d]/20 text-[#000308] text-[13px] leading-relaxed animate-fadeIn">
-                <div className="flex items-center gap-1.5 text-[#00696d] font-bold text-[11px] mb-1 uppercase">
-                  <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
-                  <span>{t('drawer.intel')}</span>
-                </div>
-                {aiAnswer}
-              </div>
-            )}
-
-            {/* Custom Question Input */}
-            <form onSubmit={handleAskCustom} className="flex gap-2 pt-1">
-              <input
-                type="text"
-                value={customQuestion}
-                onChange={(e) => setCustomQuestion(e.target.value)}
-                placeholder={t('drawer.placeholder', { name: destination.name })}
-                className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#f5f3f0] border border-[#e4e2df] text-[13px] text-[#000308] focus:outline-none focus:border-[#00696d]"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2.5 rounded-xl bg-[#00696d] text-white text-[13px] font-bold hover:bg-[#00696d]/90 cursor-pointer"
-              >
-                {t('drawer.ask')}
-              </button>
-            </form>
-          </div>
-        </div>
+          <a
+            href={`https://www.openstreetmap.org/?mlat=${coords.lat}&mlon=${coords.lng}#map=11/${coords.lat}/${coords.lng}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[13px] font-bold text-[#00696d] hover:underline flex items-center gap-1 w-fit"
+          >
+            {coords.lat.toFixed(3)}, {coords.lng.toFixed(3)}
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">open_in_new</span>
+          </a>
+        </section>
       )}
     </div>
   );

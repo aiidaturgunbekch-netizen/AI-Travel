@@ -21,6 +21,12 @@ export interface DayItinerary {
   transportation: string;
   activities: DayActivity[];
   expanded?: boolean;
+  /** Knowledge-base place id (offline engine, or matched from an AI answer). */
+  placeId?: string;
+  lat?: number;
+  lng?: number;
+  /** Overnight stop added only to break up a long drive. */
+  isTransit?: boolean;
 }
 
 export interface DestinationDetail {
@@ -139,6 +145,20 @@ export interface PlannerFormState {
   companionsCount: number;
   preferredTransportation: string;
   travelStyle: string;
+  /** Month of travel, 1–12 (affects which mountain places are open). */
+  travelMonth?: number;
+  modifiers?: TripModifiers;
+  /** Place ids the route must visit. */
+  mustInclude?: string[];
+}
+
+export interface TripModifiers {
+  cheaper?: boolean;
+  lessDrive?: boolean;
+  adventure?: boolean;
+  food?: boolean;
+  yurt?: boolean;
+  nature?: boolean;
 }
 
 export interface GeneratedItinerary {
@@ -160,4 +180,15 @@ export interface GeneratedItinerary {
   isAiGenerated?: boolean;
   isCustomBudget?: boolean;
   days: DayItinerary[];
+  /** Planner input, kept so the trip can be re-planned (modifiers, language switch). */
+  params?: PlannerFormState;
+  source?: 'offline' | 'ai';
+  /** Offline planner version that produced the trip. */
+  engine?: number;
+  language?: 'en' | 'ru' | 'ky';
+  createdAt?: number;
+  /** Road geometry for the map (places and junctions along the way). */
+  path?: { lat: number; lng: number }[];
+  /** One-line explanation of why these stops were chosen. */
+  whyThisRoute?: string;
 }

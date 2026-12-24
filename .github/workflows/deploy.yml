@@ -27,11 +27,11 @@ jobs:
       - run: npm run lint
       - run: npm run build
         env:
-          # Static build: no Express backend on GitHub Pages, the app uses its offline data.
+          # Without VITE_API_BASE the site runs fully offline (built-in planner).
+          # Set the repository variable VITE_API_BASE (e.g. https://<project>.vercel.app) to enable Gemini.
           VITE_STATIC: 'true'
+          VITE_API_BASE: ${{ vars.VITE_API_BASE }}
           VITE_BASE: /${{ github.event.repository.name }}/
-          # Optional: add a repository variable VITE_GOOGLE_MAPS_API_KEY to use Google Maps instead of OpenStreetMap.
-          VITE_GOOGLE_MAPS_API_KEY: ${{ vars.VITE_GOOGLE_MAPS_API_KEY }}
       - run: cp dist/index.html dist/404.html
       - uses: actions/upload-pages-artifact@v3
         with:
