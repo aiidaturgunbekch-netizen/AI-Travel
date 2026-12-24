@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import {
   APIProvider,
   Map,
@@ -8,6 +8,10 @@ import {
 import { GeneratedItinerary } from '../types';
 import { decodeGooglePolyline } from '../utils/polylineUtils';
 import { useI18n } from '../i18n';
+import { apiGet, apiPost } from '../utils/api';
+import { resolveCoordinates } from '../utils/gazetteer';
+
+const LeafletRouteMap = lazy(() => import('./LeafletRouteMap'));
 
 interface TripMapOverviewProps {
   itinerary: GeneratedItinerary;
@@ -20,44 +24,6 @@ interface WaypointStop {
   name: string;
   lat: number;
   lng: number;
-}
-
-const DEFAULT_COORDS: Record<string, { lat: number; lng: number }> = {
-  bishkek: { lat: 42.8746, lng: 74.5698 },
-  'ala-archa': { lat: 42.5645, lng: 74.4828 },
-  'issyk-kul': { lat: 42.45, lng: 77.1 },
-  karakol: { lat: 42.4907, lng: 78.3936 },
-  'jeti-oguz': { lat: 42.33, lng: 78.2386 },
-  'song-kul': { lat: 41.758, lng: 75.148 },
-  'tash rabat': { lat: 41.1378, lng: 75.2894 },
-  osh: { lat: 40.5283, lng: 72.7985 },
-  'chong-kemin': { lat: 42.7, lng: 76.05 },
-  naryn: { lat: 41.4287, lng: 75.9911 },
-  bokonbaevo: { lat: 42.106, lng: 76.993 },
-  skazka: { lat: 42.1583, lng: 77.3514 },
-  'fairy tale': { lat: 42.1583, lng: 77.3514 },
-  barskoon: { lat: 42.1542, lng: 77.6 },
-  kochkor: { lat: 42.2167, lng: 75.75 },
-  'altyn-arashan': { lat: 42.37, lng: 78.61 },
-  burana: { lat: 42.7472, lng: 75.25 },
-};
-
-function resolveCoordinates(name: string, fallbackIdx: number): { lat: number; lng: number } {
-  const lower = (name || '').toLowerCase();
-  for (const [key, coords] of Object.entries(DEFAULT_COORDS)) {
-    if (lower.includes(key)) {
-      return coords;
-    }
-  }
-  // Default Kyrgyzstan circuit fallback step
-  const fallbackPoints = [
-    { lat: 42.8746, lng: 74.5698 },
-    { lat: 42.5645, lng: 74.4828 },
-    { lat: 42.45, lng: 77.1 },
-    { lat: 42.4907, lng: 78.3936 },
-    { lat: 42.33, lng: 78.2386 },
-  ];
-  return fallbackPoints[fallbackIdx % fallbackPoints.length];
 }
 
 const MiniMapRouteRenderer: React.FC<{
@@ -139,16 +105,9 @@ export const TripMapOverview: React.FC<TripMapOverviewProps> = ({
   // Fetch API key from backend if not available in client env
   useEffect(() => {
     if (!apiKey) {
-      fetch('/api/maps/config')
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.apiKey) {
-            setApiKey(data.apiKey);
-          }
-        })
-        .catch((err) => {
-          console.warn('Failed to load Maps config in TripMapOverview:', err);
-        });
+      apiGet<{ apiKey?: string }>('/api/maps/config').then((data) => {
+        if (data?.apiKey) setApiKey(data.apiKey);
+      });
     }
   }, [apiKey]);
 
@@ -179,63 +138,46 @@ export const TripMapOverview: React.FC<TripMapOverviewProps> = ({
 
     // Geocode to get real coordinates and calculate polyline route
     const destQueries = days.map((d) => d.location || `Day ${d.dayNumber}`);
-    fetch('/api/maps/geocode', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ destinations: destQueries }),
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then(async (geoData) => {
-        if (isCancelled || !geoData || !Array.isArray(geoData.results)) {
-          setLoading(false);
-          return;
-        }
-
-        const geoMap: Record<string, { lat: number; lng: number }> = {};
-        geoData.results.forEach((r: any) => {
-          if (r.found && typeof r.lat === 'number' && typeof r.lng === 'number') {
-            geoMap[r.name.toLowerCase().trim()] = { lat: r.lat, lng: r.lng };
-          }
-        });
-
-        const refinedWaypoints: WaypointStop[] = days.map((day, idx) => {
-          const name = day.location || `Day ${day.dayNumber}`;
-          const geo = geoMap[name.toLowerCase().trim()];
-          return {
-            dayNumber: day.dayNumber || idx + 1,
-            name,
-            lat: geo ? geo.lat : initialWaypoints[idx].lat,
-            lng: geo ? geo.lng : initialWaypoints[idx].lng,
-          };
-        });
-
-        setWaypoints(refinedWaypoints);
-
-        // Fetch route polyline
-        if (refinedWaypoints.length >= 2) {
-          try {
-            const routeRes = await fetch('/api/maps/route', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                waypoints: refinedWaypoints.map((w) => ({ lat: w.lat, lng: w.lng })),
-                travelMode: 'DRIVE',
-              }),
-            });
-            const routeData = await routeRes.json();
-            if (!isCancelled && routeData.success && routeData.encodedPolyline) {
-              const decoded = decodeGooglePolyline(routeData.encodedPolyline);
-              setPolylinePoints(decoded);
-            }
-          } catch (rErr) {
-            console.warn('Polyline calculation fallback in preview:', rErr);
-          }
-        }
+    (async () => {
+      const geoData = await apiPost<{ results?: any[] }>('/api/maps/geocode', { destinations: destQueries });
+      if (isCancelled) return;
+      // No backend (static build): the offline waypoints above are already final.
+      if (!geoData || !Array.isArray(geoData.results)) {
+        setPolylinePoints([]);
         setLoading(false);
-      })
-      .catch(() => {
-        if (!isCancelled) setLoading(false);
+        return;
+      }
+
+      const geoMap: Record<string, { lat: number; lng: number }> = {};
+      geoData.results.forEach((r: any) => {
+        if (r.found && typeof r.lat === 'number' && typeof r.lng === 'number') {
+          geoMap[r.name.toLowerCase().trim()] = { lat: r.lat, lng: r.lng };
+        }
       });
+
+      const refinedWaypoints: WaypointStop[] = days.map((day, idx) => {
+        const name = day.location || `Day ${day.dayNumber}`;
+        const geo = geoMap[name.toLowerCase().trim()];
+        return {
+          dayNumber: day.dayNumber || idx + 1,
+          name,
+          lat: geo ? geo.lat : initialWaypoints[idx].lat,
+          lng: geo ? geo.lng : initialWaypoints[idx].lng,
+        };
+      });
+      setWaypoints(refinedWaypoints);
+
+      if (refinedWaypoints.length >= 2) {
+        const routeData = await apiPost<any>('/api/maps/route', {
+          waypoints: refinedWaypoints.map((w) => ({ lat: w.lat, lng: w.lng })),
+          travelMode: 'DRIVE',
+        });
+        if (!isCancelled && routeData?.success && routeData.encodedPolyline) {
+          setPolylinePoints(decodeGooglePolyline(routeData.encodedPolyline));
+        }
+      }
+      if (!isCancelled) setLoading(false);
+    })();
 
     return () => {
       isCancelled = true;
@@ -307,49 +249,17 @@ export const TripMapOverview: React.FC<TripMapOverviewProps> = ({
             </Map>
           </APIProvider>
         ) : (
-          /* Interactive Fallback Circuit (SVG Route Map) */
-          <div className="w-full h-full bg-gradient-to-br from-[#0e1e2e] via-[#152e42] to-[#0a1824] p-4 flex flex-col justify-between text-white relative">
-            <div className="flex items-center justify-between z-10">
-              <span className="text-[11px] font-bold text-[#94f2f7] uppercase tracking-wider flex items-center gap-1">
-                <span className="material-symbols-outlined text-[14px]">route</span>
-                <span>{t('trip.interactiveMountainCircuit')}</span>
-              </span>
-              <span className="text-[10px] bg-white/10 px-2 py-0.5 rounded text-white/80">
-                {itinerary.totalDistance || '~540 km'}
-              </span>
-            </div>
-
-            {/* SVG Connecting Route Network */}
-            <div className="my-auto py-2">
-              <div className="flex items-center justify-between relative px-2">
-                <div className="absolute left-6 right-6 top-1/2 -translate-y-1/2 h-0.5 bg-gradient-to-r from-[#94f2f7] via-[#00696d] to-[#94f2f7] opacity-60"></div>
-                {waypoints.map((wp) => (
-                  <button
-                    key={`circuit-stop-${wp.dayNumber}`}
-                    type="button"
-                    onClick={() => {
-                      onShowToast(
-                        t('map.focusedToast', { day: wp.dayNumber, name: wp.name }),
-                        'location_on'
-                      );
-                    }}
-                    className="relative z-10 flex flex-col items-center gap-1 group cursor-pointer focus:outline-none"
-                  >
-                    <div className="w-7 h-7 rounded-full bg-[#00696d] group-hover:bg-[#94f2f7] group-hover:text-[#000308] text-white flex items-center justify-center text-[10px] font-extrabold shadow-md transition-all">
-                      {wp.dayNumber}
-                    </div>
-                    <span className="text-[9px] font-semibold text-white/90 max-w-[55px] truncate text-center">
-                      {wp.name}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <p className="text-[10px] text-white/60 text-center z-10">
-              {t('trip.mapFallbackNote')}
-            </p>
-          </div>
+          <Suspense fallback={<div className="w-full h-full bg-[#e8eceb]" />}>
+            <LeafletRouteMap
+              compact
+              stops={waypoints}
+              path={polylinePoints}
+              onSelect={(dayNumber) => {
+                const wp = waypoints.find((w) => w.dayNumber === dayNumber);
+                if (wp) onShowToast(t('map.focusedToast', { day: wp.dayNumber, name: wp.name }), 'location_on');
+              }}
+            />
+          </Suspense>
         )}
 
         {/* Floating Bottom Bar: Circuit Title & View Map Action */}

@@ -1,0 +1,14 @@
+{
+  "name": "AI Travel Kyrgyzstan",
+  "short_name": "AI Travel KG",
+  "description": "AI-powered travel planner for Kyrgyzstan: routes, yurt stays, mountain passes.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#121316",
+  "theme_color": "#00696d",
+  "icons": [
+    { "src": "logo.png", "sizes": "any", "type": "image/png", "purpose": "any" }
+  ]
+}

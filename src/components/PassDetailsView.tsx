@@ -3,6 +3,7 @@ import { DESTINATION_DETAILS, resolveDestinationDetails } from '../data/mockData
 import { DestinationDetail, DayItinerary, GeneratedItinerary } from '../types';
 import { copyDestinationShareText } from '../utils/shareUtils';
 import { useI18n } from '../i18n';
+import { apiPost } from '../utils/api';
 
 interface PassDetailsViewProps {
   destinationId?: number;
@@ -57,10 +58,7 @@ export const PassDetailsView: React.FC<PassDetailsViewProps> = ({
 
     setLoadingAi(true);
 
-    fetch('/api/destination/details', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    apiPost<any>('/api/destination/details', {
         destinationName: currentName,
         region: destination.region,
         dayNumber: dayData?.dayNumber || destination.dayNumber || 1,
@@ -70,13 +68,11 @@ export const PassDetailsView: React.FC<PassDetailsViewProps> = ({
         currency: itinerary?.currency || 'USD',
         existingSubtitle: dayData?.subtitle || destination.description,
         language,
-      }),
     })
-      .then((res) => res.json())
       .then((data) => {
         if (isCancelled) return;
         setLoadingAi(false);
-        if (data.success && data.details) {
+        if (data?.success && data.details) {
           const d = data.details;
           setDestination((prev) => ({
             ...prev,

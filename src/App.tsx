@@ -3,14 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { TabType, SubViewType, GeneratedItinerary, PlannerFormState, DayItinerary } from './types';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { HomeView } from './components/HomeView';
 import { PlannerView } from './components/PlannerView';
 import { TripView } from './components/TripView';
-import { ExploreMapView } from './components/ExploreMapView';
+const ExploreMapView = lazy(() =>
+  import('./components/ExploreMapView').then((m) => ({ default: m.ExploreMapView }))
+);
 import { PassDetailsView } from './components/PassDetailsView';
 import { SavedView } from './components/SavedView';
 import { ProfileView } from './components/ProfileView';
@@ -19,6 +21,7 @@ import { AISynthesisModal } from './components/AISynthesisModal';
 import { generateCustomItinerary, transformGeminiItinerary, DESTINATION_DETAILS } from './data/mockData';
 import { copyTripShareText, copyDestinationShareText } from './utils/shareUtils';
 import { useI18n } from './i18n';
+import { apiPost } from './utils/api';
 
 // Initial canonical 5-day itinerary (Default test scenario: 2 travelers, 5 days, Bishkek, $420, Comfort, Nature+Adventure, Car)
 const INITIAL_PLANNER_PARAMS: PlannerFormState = {
@@ -129,23 +132,35 @@ export default function App() {
           : (params.budgetTier.match(/\$?(\d+)/) ? parseInt(params.budgetTier.match(/\$?(\d+)/)![1], 10) : 420);
       const currency = params.currency || 'USD';
 
-      const response = await fetch('/api/itinerary/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...params,
-          budgetAmount,
-          currency,
-          language,
-        }),
+      const data = await apiPost<any>('/api/itinerary/generate', {
+        ...params,
+        budgetAmount,
+        currency,
+        language,
       });
 
       clearTimeout(progressTimer1);
       clearTimeout(progressTimer2);
 
-      const data = await response.json();
+      // No backend reachable (static GitHub Pages build): build the plan offline.
+      if (data === null) {
+        const offline = generateCustomItinerary({ ...params, budgetAmount, currency });
+        setAiProgress(100);
+        setCurrentItinerary(offline);
+        setSavedItinerary(offline);
+        setIsTripSaved(true);
+        setTimeout(() => {
+          setAiGenerating(false);
+          setAiProgress(0);
+          setActiveTab('my-trip');
+          setSubView('my-trip');
+          showToast(t('toast.offlineGenerated', { days: offline.durationDays }), 'auto_awesome');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }, 400);
+        return;
+      }
 
-      if (!response.ok || !data.success) {
+      if (!data.success) {
         const rawMsg = String(data.error || '');
         const isTemporaryBusy =
           rawMsg.includes('503') ||
@@ -510,6 +525,7 @@ export default function App() {
           )}
 
           {subView === 'explore' && (
+            <Suspense fallback={<div className="py-24 text-center text-[#74777d]">…</div>}>
             <ExploreMapView
               itinerary={currentItinerary}
               onBack={() => {
@@ -530,6 +546,7 @@ export default function App() {
               }}
               onShowToast={showToast}
             />
+            </Suspense>
           )}
 
           {subView === 'details' && (

@@ -354,6 +354,7 @@ export const en: Record<string, string> = {
   'toast.advisoryOn': 'Route advisories enabled',
   'toast.advisoryOff': 'Route advisories disabled',
   'toast.copied': 'Copied to clipboard',
+  'toast.offlineGenerated': 'Trip built offline: {days}-day Kyrgyzstan route',
   'toast.fallbackLoaded': 'Loaded {days}-Day Kyrgyzstan Itinerary',
   'toast.generatedSuccess': '✓ Generated {days}-Day Itinerary with Gemini AI!',
 

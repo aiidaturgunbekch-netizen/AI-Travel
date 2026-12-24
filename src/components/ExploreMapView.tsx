@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import {
   APIProvider,
   Map,
@@ -10,6 +10,10 @@ import { GeneratedItinerary, DayItinerary } from '../types';
 import { decodeGooglePolyline } from '../utils/polylineUtils';
 import { formatCurrencyAmount } from '../utils/currencyUtils';
 import { useI18n } from '../i18n';
+import { apiGet, apiPost } from '../utils/api';
+import { findCoordinates } from '../utils/gazetteer';
+
+const LeafletRouteMap = lazy(() => import('./LeafletRouteMap'));
 
 interface ResolvedDestination {
   dayIndex: number;
@@ -127,16 +131,9 @@ export const ExploreMapView: React.FC<ExploreMapViewProps> = ({
   // Fetch API key from server if not already present in client env
   useEffect(() => {
     if (!apiKey) {
-      fetch('/api/maps/config')
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.apiKey) {
-            setApiKey(data.apiKey);
-          }
-        })
-        .catch((err) => {
-          console.warn('Failed to load Maps config:', err);
-        });
+      apiGet<{ apiKey?: string }>('/api/maps/config').then((data) => {
+        if (data?.apiKey) setApiKey(data.apiKey);
+      });
     }
   }, [apiKey]);
 
@@ -155,19 +152,21 @@ export const ExploreMapView: React.FC<ExploreMapViewProps> = ({
     // Extract destination query names
     const destQueries = days.map((d) => d.location || (d as any).destinationName || `Day ${d.dayNumber}`);
 
-    fetch('/api/maps/geocode', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ destinations: destQueries }),
-    })
-      .then((res) => {
-        if (!res.ok) {
-          throw new Error('Geocoding service unavailable');
-        }
-        return res.json();
-      })
-      .then(async (geoData) => {
+    apiPost<{ results?: any[] }>('/api/maps/geocode', { destinations: destQueries })
+      .then(async (serverGeo) => {
         if (isCancelled) return;
+        // Server unavailable (e.g. static GitHub Pages build): use the offline gazetteer.
+        const geoData: { results: any[] } =
+          serverGeo && Array.isArray(serverGeo.results)
+            ? { results: serverGeo.results }
+            : {
+                results: destQueries.map((name) => {
+                  const c = findCoordinates(name);
+                  return c
+                    ? { name, found: true, lat: c.lat, lng: c.lng, formattedAddress: name }
+                    : { name, found: false };
+                }),
+              };
 
         const resultsMap: Record<string, any> = {};
         if (Array.isArray(geoData.results)) {
@@ -220,17 +219,11 @@ export const ExploreMapView: React.FC<ExploreMapViewProps> = ({
           const travelMode = isTransit ? 'TRANSIT' : 'DRIVE';
 
           try {
-            const routeRes = await fetch('/api/maps/route', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                waypoints: validCoords,
-                travelMode,
-              }),
+            const routeData = await apiPost<any>('/api/maps/route', {
+              waypoints: validCoords,
+              travelMode,
             });
-
-            const routeData = await routeRes.json();
-            if (!isCancelled && routeData.success && routeData.encodedPolyline) {
+            if (!isCancelled && routeData?.success && routeData.encodedPolyline) {
               const decoded = decodeGooglePolyline(routeData.encodedPolyline);
               setRoutePolylinePoints(decoded);
 
@@ -532,11 +525,22 @@ export const ExploreMapView: React.FC<ExploreMapViewProps> = ({
             </Map>
           </APIProvider>
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gray-50 text-gray-500">
-            <span className="material-symbols-outlined text-4xl mb-2 text-gray-400">map</span>
-            <p className="text-sm font-semibold text-gray-700">{t('map.initTitle')}</p>
-            <p className="text-xs text-gray-500 mt-1">{t('map.initSubtitle')}</p>
-          </div>
+          <Suspense fallback={<div className="w-full h-full bg-[#e8eceb]" />}>
+            <LeafletRouteMap
+              stops={resolvedDestinations
+                .filter((d) => d.found && d.lat !== undefined && d.lng !== undefined)
+                .map((d) => ({ dayNumber: d.dayNumber, name: d.destinationName, lat: d.lat!, lng: d.lng! }))}
+              path={routePolylinePoints}
+              selectedDay={selectedDestination?.dayNumber ?? null}
+              onSelect={(dayNumber) => {
+                const idx = resolvedDestinations.findIndex((d) => d.dayNumber === dayNumber);
+                if (idx >= 0) {
+                  setSelectedDayIndex(idx);
+                  onShowToast(t('map.focusedToast', { day: dayNumber, name: resolvedDestinations[idx].destinationName }), 'location_on');
+                }
+              }}
+            />
+          </Suspense>
         )}
       </div>
 

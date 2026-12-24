@@ -354,6 +354,7 @@ export const ru: Record<string, string> = {
   'toast.advisoryOn': 'Сезонные уведомления включены',
   'toast.advisoryOff': 'Сезонные уведомления отключены',
   'toast.copied': 'Скопировано в буфер обмена',
+  'toast.offlineGenerated': 'Маршрут на {days} дн. собран офлайн по готовым данным',
   'toast.fallbackLoaded': 'Загружен рекомендованный маршрут на {days} дней',
   'toast.generatedSuccess': '✓ Маршрут на {days} дней сгенерирован с Gemini AI!',
 

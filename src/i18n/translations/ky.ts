@@ -354,6 +354,7 @@ export const ky: Record<string, string> = {
   'toast.advisoryOn': 'Мезгилдик жол эскертүүлөрү күйгүзүлдү',
   'toast.advisoryOff': 'Мезгилдик жол эскертүүлөрү өчүрүлдү',
   'toast.copied': 'Көчүрүлдү',
+  'toast.offlineGenerated': '{days} күндүк маршрут оффлайн түзүлдү',
   'toast.fallbackLoaded': '{days} күндүк сунушталган маршрут жүктөлдү',
   'toast.generatedSuccess': '✓ {days} күндүк маршрут Gemini AI менен түзүлдү!',
 

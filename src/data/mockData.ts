@@ -10,7 +10,7 @@ import {
 import { formatCurrencyAmount } from '../utils/currencyUtils';
 
 export const ASSETS = {
-  logo: '/logo.png',
+  logo: `${import.meta.env.BASE_URL}logo.png`,
   avatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuA9CcqWXeGkWcRdexl7B9BQUPdWqEmqxRgOGACONM-TUHSqtMewV1TPNhJIO8yIwa-kA7Xg1_y_Yz9Yh2rMFWRglB7CfysNEueW1ICtF4_OFSGSJFMvPPsR1wdhaCNtkkTA0qt1zFQ3InSDpKkiaW-tYzStbBwUyy9D3TLmyTfzuA-Le4SQjZ4fspSTxylqjoI7smL1llkhHSCVm-dnrpIVO5pg246tauin5gIXl75SSgoy9p1WgzpXdQ',
   heroTrip: 'https://lh3.googleusercontent.com/aida-public/AB6AXuADOgh9STWyoqyhJ4U0ig_qy2_Bj9WU9JUYg4R-NRTts-InSTtQthN9sOA72BvNkOjy9K6QH_V9fZkr6iereOqU1t1I2L29PleZVDLCk9K19p4AXxvLcZD-tRu9yHCfywKlMNXtTqIHgJnkmTNUYXVCG3fPP4uxV4d4rRv0kL-vZzVy5C7t2tnzowlfgzUBtbYE-dJ9OfsxgGAYaEMOcw6bRMRarX06-4HmxlIDNBer1f-s1taj4-gF8A',
   homeHeroAlaKul: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBxo3FOPyQ_pOUMfDYglRe1QQOmEqZE2J0DBLC1pyb7E_VqEmHB6hxkmP_-awNUFvKKyTV4KRkdxgo5clGNsiqGI3PuW3hypA4ccdowo2hxnm5cLv4gThJfdXqjg_3y-EoEiOKhHNaoKv9Be6rqjSkOfXUGKuF6LsSFOSZPKELtG8oQHqaUenYPt-spmjNHie5YelUoakd0ghMrRIXEtU1T_rpdu4YVIr95E88TOiMmQUiiGVqcrCtljQ',

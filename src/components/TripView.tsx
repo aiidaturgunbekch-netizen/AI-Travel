@@ -1,10 +1,12 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, Suspense, lazy } from 'react';
 import { ASSETS } from '../data/mockData';
 import { GeneratedItinerary } from '../types';
 import { copyTripShareText } from '../utils/shareUtils';
 import { formatCurrencyAmount } from '../utils/currencyUtils';
 import { useI18n } from '../i18n';
-import { TripMapOverview } from './TripMapOverview';
+const TripMapOverview = lazy(() =>
+  import('./TripMapOverview').then((m) => ({ default: m.TripMapOverview }))
+);
 
 interface TripViewProps {
   itinerary: GeneratedItinerary;
@@ -682,11 +684,13 @@ export const TripView: React.FC<TripViewProps> = ({
       )}
 
       {/* Route Map Preview Component (Live Google Map Integration) */}
-      <TripMapOverview
-        itinerary={currentItinerary}
-        onViewRouteOnMap={onViewRouteOnMap}
-        onShowToast={onShowToast}
-      />
+      <Suspense fallback={<div className="h-56 rounded-2xl bg-[#e8eceb] animate-pulse mb-6" />}>
+        <TripMapOverview
+          itinerary={currentItinerary}
+          onViewRouteOnMap={onViewRouteOnMap}
+          onShowToast={onShowToast}
+        />
+      </Suspense>
 
       {/* Floating Sticky Booking Bar */}
       <div className="sticky bottom-4 z-40 w-full mt-auto">
