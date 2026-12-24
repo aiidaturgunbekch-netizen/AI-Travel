@@ -5,6 +5,7 @@ import { PLACE_BY_ID, REGION_NAMES, findPlaceByName } from '../data/places';
 import { apiPost, IS_STATIC_BUILD } from '../utils/api';
 import { FALLBACK_IMAGE } from '../engine/ai';
 import { useOnline } from '../store/online';
+import { useAiAvailable } from '../store/ai';
 import { dayCoords } from '../utils/mapStops';
 
 const LeafletRouteMap = lazy(() => import('./LeafletRouteMap'));
@@ -72,7 +73,7 @@ export const PassDetailsView: React.FC<PassDetailsViewProps> = ({
       : `${t(`month.${place.season[0]}`)} – ${t(`month.${place.season[1]}`)}`
     : null;
   const tier = itinerary?.params?.budgetTier?.startsWith('Budget') ? 'budget' : itinerary?.params?.budgetTier?.startsWith('Signature') ? 'luxury' : 'comfort';
-  const aiAvailable = !IS_STATIC_BUILD && online;
+  const aiAvailable = useAiAvailable();
 
   const askAi = async () => {
     setAiLoading(true);

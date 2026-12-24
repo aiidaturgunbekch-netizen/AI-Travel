@@ -25,6 +25,7 @@ import { apiPost, IS_STATIC_BUILD } from './utils/api';
 import { KEYS, usePersistentState } from './store/persist';
 import { useTheme, type ThemeMode } from './store/theme';
 import { useOnline } from './store/online';
+import { useAiAvailable } from './store/ai';
 
 const ExploreMapView = lazy(() => import('./components/ExploreMapView').then((m) => ({ default: m.ExploreMapView })));
 
@@ -53,6 +54,7 @@ const MAX_SAVED = 30;
 export default function App() {
   const { language, t } = useI18n();
   const online = useOnline();
+  const aiReady = useAiAvailable();
   const [themeMode, setThemeMode] = useTheme();
 
   const [activeTab, setActiveTab] = useState<TabType>('home');
@@ -125,7 +127,7 @@ export default function App() {
 
   const handleGenerate = async (params: PlannerFormState, opts: { forceOffline?: boolean } = {}) => {
     setGenerationError(null);
-    const offline = IS_STATIC_BUILD || !online || !!opts.forceOffline;
+    const offline = IS_STATIC_BUILD || !online || !aiReady || !!opts.forceOffline;
     setGenerating({ progress: 20, status: t(offline ? 'modal.offline.status' : 'modal.status.contacting', { location: params.startingLocation }), offline });
 
     if (offline) {
@@ -306,7 +308,7 @@ export default function App() {
                 initial={plannerSeed ?? current.params ?? DEFAULT_PARAMS}
                 onGenerate={(p) => handleGenerate(p)}
                 onShowToast={showToast}
-                aiAvailable={!IS_STATIC_BUILD && online}
+                aiAvailable={aiReady}
               />
             )}
 

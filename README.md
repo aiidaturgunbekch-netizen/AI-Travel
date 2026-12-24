@@ -43,16 +43,17 @@ VITE_STATIC=true VITE_BASE=/AI-Travel/ npm run build && npx vite preview --base 
 Сайт деплоится автоматически при каждом push в `main` (файл `.github/workflows/deploy.yml`).
 Один раз включите: **Settings → Pages → Source → GitHub Actions**.
 
-### Включить ИИ: API на Vercel
+### ИИ: API на Vercel
 
-Ключ Gemini хранится только на сервере, в браузер он не попадает.
+Проект уже подключён: https://ai-travel-kyrgyzstan.vercel.app (он тоже деплоится при каждом push в `main`), и GitHub Pages обращается к нему.
+Ключ Gemini хранится только на сервере, в браузер он не попадает. Пока ключа нет, сайт работает в офлайн-режиме.
 
-1. На [vercel.com](https://vercel.com) выберите **Add New → Project** и импортируйте этот репозиторий. Настройки возьмутся из `vercel.json`.
-2. В **Settings → Environment Variables** добавьте:
-   - `GEMINI_API_KEY` — ключ из https://aistudio.google.com/apikey;
-   - `ALLOWED_ORIGINS` (необязательно) — сайты, которым разрешено обращаться к API, через запятую. По умолчанию это GitHub Pages этого репозитория и localhost.
-3. Сделайте Redeploy. Сайт на Vercel (`https://<project>.vercel.app`) сразу работает с ИИ.
-4. Чтобы ИИ заработал и на GitHub Pages, добавьте в репозитории переменную `VITE_API_BASE` = `https://<project>.vercel.app` (**Settings → Secrets and variables → Actions → Variables**) и перезапустите workflow.
+Чтобы включить ИИ:
+
+1. Vercel → проект **ai-travel-kyrgyzstan** → **Settings → Environment Variables**: добавьте `GEMINI_API_KEY` (ключ с https://aistudio.google.com/apikey) для Production.
+2. **Deployments** → у последнего деплоя **⋯ → Redeploy**.
+
+Другой адрес API можно задать переменной репозитория `VITE_API_BASE` (**Settings → Secrets and variables → Actions → Variables**).
 
 API ограничивает частоту запросов (15 генераций маршрута за 10 минут с одного IP), чтобы публичный сайт не израсходовал квоту Gemini.
 
