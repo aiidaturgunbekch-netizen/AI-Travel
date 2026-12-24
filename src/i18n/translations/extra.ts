@@ -12,6 +12,38 @@ const rows: Record<string, Row> = {
   'a11y.share': ['Share', 'Поделиться', 'Бөлүшүү'],
   'a11y.skip': ['Skip to content', 'Перейти к содержимому', 'Мазмунга өтүү'],
 
+  // booking (stays and transfers)
+  'booking.stayTitle': ['Where to stay', 'Где жить', 'Кайда жатуу'],
+  'booking.stayHint': ['Night in {place}', 'Ночёвка: {place}', 'Түнөө: {place}'],
+  'booking.stayYurtHint': ['Night in a yurt camp: {place}', 'Ночёвка в юрточном лагере: {place}', 'Боз үй лагеринде түнөө: {place}'],
+  'booking.hotels': ['Hotels on Booking', 'Отели на Booking', 'Booking’теги мейманканалар'],
+  'booking.hotelsNearby': ['Hotels nearby', 'Отели рядом', 'Жакынкы мейманканалар'],
+  'booking.yurts': ['Yurt camps on the map', 'Юрточные лагеря на карте', 'Боз үй лагерлери картада'],
+  'booking.transferTitle': ['Transfer', 'Трансфер', 'Трансфер'],
+  'booking.transferRoundTitle': ['Transfer there and back', 'Трансфер туда и обратно', 'Трансфер барып-келүү'],
+  'booking.flightTitle': ['Flight', 'Перелёт', 'Учуу'],
+  'booking.transferFacts': ['~{km} km, ~{h} h', '~{km} км, ~{h} ч', '~{km} км, ~{h} саат'],
+  'booking.driverPrice': ['car with driver ~{price}', 'машина с водителем ~{price}', 'айдоочусу менен унаа ~{price}'],
+  'booking.whatsapp': ['Message a driver', 'Написать водителю', 'Айдоочуга жазуу'],
+  'booking.bookTransfer': ['Book a transfer', 'Заказать трансфер', 'Трансфер буйрутмалоо'],
+  'booking.flights': ['Find flights', 'Найти авиабилеты', 'Авиабилет издөө'],
+  'booking.route': ['Route on the map', 'Маршрут на карте', 'Картадагы маршрут'],
+  'booking.transferTip': [
+    'Ask your guesthouse to arrange a driver, or take a shared taxi from the bus station — it is the cheapest option.',
+    'Попросите гестхаус найти водителя или езжайте на маршрутном такси с автовокзала — это дешевле всего.',
+    'Конок үйдөн айдоочу таап берүүнү сураңыз же автовокзалдан шаар аралык таксиге отуруңуз — бул эң арзан.',
+  ],
+  'booking.waMessage': [
+    'Hello! I need a transfer {from} → {to} for {people} people in {month}, day {day} of the trip. How much would it cost?',
+    'Здравствуйте! Нужен трансфер {from} → {to} на {people} чел., в {month}, {day}-й день поездки. Сколько будет стоить?',
+    'Саламатсызбы! {from} → {to} трансфер керек, {people} киши, {month} айында, сапардын {day}-күнү. Канча турат?',
+  ],
+  'booking.disclosure': [
+    'Some links are partner links: the price for you is the same, and the project gets a small commission.',
+    'Часть ссылок партнёрские: цена для вас та же, а проект получает небольшую комиссию.',
+    'Айрым шилтемелер өнөктөш шилтемелер: сиз үчүн баасы ошол эле, долбоор чакан комиссия алат.',
+  ],
+
   // common
   'common.cancel': ['Cancel', 'Отмена', 'Жокко чыгаруу'],
   'common.save': ['Save', 'Сохранить', 'Сактоо'],

@@ -137,7 +137,7 @@ const TIPS = {
 } satisfies Record<string, L10n>;
 
 /** Bump when planner output changes: stored offline trips are rebuilt. */
-export const PLANNER_VERSION = 2;
+export const PLANNER_VERSION = 3;
 
 export const MONTH_NAMES: L10n[] = [
   { en: 'January', ru: 'январе', ky: 'январь' },
@@ -558,6 +558,7 @@ export function planTrip(params: PlannerFormState, lang: Language): GeneratedIti
   let maxAlt = hubPlace.altitude;
   const tierMul = activityMul(tier);
 
+  let prevSleepId = hub;
   plan.forEach((d, idx) => {
     const place = PLACE_BY_ID[d.placeId];
     const leg = d.leg ?? null;
@@ -650,7 +651,22 @@ export function planTrip(params: PlannerFormState, lang: Language): GeneratedIti
       lat: place.lat,
       lng: place.lng,
       isTransit: d.kind === 'transit',
+      stayPlaceId: accommodation === S.departDay[lang] ? undefined : sleepPlace.id,
+      stayYurt: useYurt,
+      move: d.flight
+        ? { fromId: prevSleepId, toId: place.id, km: FLIGHT_BISHKEK_OSH.km, hours: 1, flight: true }
+        : leg && km > 0
+          ? {
+              fromId: prevSleepId,
+              toId: place.id,
+              km: Math.round(km / 5) * 5,
+              hours,
+              roundTrip: isDayTrip,
+              driverPrice: formatCurrencyAmount(roundMoney(transportUsd('driver', km, rough, people, false) * rate, currency), currency),
+            }
+          : undefined,
     });
+    prevSleepId = sleepPlace.id;
   });
 
   // ---- summary

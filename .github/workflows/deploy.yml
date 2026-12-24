@@ -32,6 +32,11 @@ jobs:
           VITE_STATIC: 'true'
           VITE_API_BASE: ${{ vars.VITE_API_BASE || 'https://ai-travel-kyrgyzstan.vercel.app' }}
           VITE_BASE: /${{ github.event.repository.name }}/
+          # Partner links (optional, public ids): see README → «Партнёрские ссылки».
+          VITE_BOOKING_AID: ${{ vars.VITE_BOOKING_AID }}
+          VITE_TRANSFER_WHATSAPP: ${{ vars.VITE_TRANSFER_WHATSAPP }}
+          VITE_TRANSFER_URL: ${{ vars.VITE_TRANSFER_URL }}
+          VITE_FLIGHTS_URL: ${{ vars.VITE_FLIGHTS_URL }}
       - run: cp dist/index.html dist/404.html
       - uses: actions/upload-pages-artifact@v3
         with:

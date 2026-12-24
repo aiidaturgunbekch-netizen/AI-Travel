@@ -6,6 +6,8 @@ import { useI18n } from '../i18n';
 import { planTrip, MONTH_NAMES } from '../engine/planner';
 import { FALLBACK_IMAGE } from '../engine/ai';
 import type { DetailTarget } from '../App';
+import { DayBooking } from './DayBooking';
+import { HAS_AFFILIATE } from '../config/partners';
 
 const TripMapOverview = lazy(() => import('./TripMapOverview').then((m) => ({ default: m.TripMapOverview })));
 
@@ -312,6 +314,13 @@ export const TripView: React.FC<TripViewProps> = ({
                   )}
                 </div>
 
+                <DayBooking
+                  day={day}
+                  prevDay={idx > 0 ? itinerary.days[idx - 1] : undefined}
+                  travelers={itinerary.travelersCount || 2}
+                  monthLabel={itinerary.params?.travelMonth ? MONTH_NAMES[itinerary.params.travelMonth - 1][language] : ''}
+                />
+
                 {day.activities.length > 0 && (
                   <div className="flex flex-col gap-2.5">
                     <h4 className="text-[10px] font-bold uppercase text-[#5f6368]">{t('trip.curatedDailyActivities')}</h4>
@@ -342,6 +351,12 @@ export const TripView: React.FC<TripViewProps> = ({
           );
         })}
       </ol>
+      {HAS_AFFILIATE && (
+        <p className="-mt-3 mb-6 text-[11px] text-[#5f6368] flex items-start gap-1.5 no-print">
+          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">info</span>
+          {t('booking.disclosure')}
+        </p>
+      )}
 
       {itinerary.usefulTravelTips && itinerary.usefulTravelTips.length > 0 && (
         <section className="bg-[#f5f3f0] rounded-2xl p-4 border border-[#e4e2df]/80 mb-6 flex flex-col gap-2.5" aria-labelledby="tips-h">

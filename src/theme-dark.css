@@ -32,6 +32,7 @@ html.dark [class~="border-[#e4e2df]"] { border-color: #2d3940; }
 html.dark [class~="border-[#e4e2df]/40"] { border-color: rgb(45 57 64 / 40%); }
 html.dark [class~="border-[#e4e2df]/50"] { border-color: rgb(45 57 64 / 50%); }
 html.dark [class~="border-[#e4e2df]/60"] { border-color: rgb(45 57 64 / 60%); }
+html.dark [class~="border-[#e4e2df]/70"] { border-color: rgb(45 57 64 / 70%); }
 html.dark [class~="border-[#e4e2df]/80"] { border-color: rgb(45 57 64 / 80%); }
 html.dark [class~="border-[#f0c05a]"] { border-color: #6b5420; }
 html.dark [class~="hover:bg-[#eae8e5]"]:hover { background-color: #27323a; }

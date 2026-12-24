@@ -27,6 +27,23 @@ export interface DayItinerary {
   lng?: number;
   /** Overnight stop added only to break up a long drive. */
   isTransit?: boolean;
+  /** Place where the night is spent (none on the departure day). */
+  stayPlaceId?: string;
+  stayYurt?: boolean;
+  /** How the traveller gets here from the previous night's place. */
+  move?: DayMove;
+}
+
+export interface DayMove {
+  fromId: string;
+  toId: string;
+  km: number;
+  hours: number;
+  flight?: boolean;
+  /** Day trip from the base and back the same day. */
+  roundTrip?: boolean;
+  /** Rough price of a car with driver for this leg, in the trip currency. */
+  driverPrice?: string;
 }
 
 export interface DestinationDetail {
