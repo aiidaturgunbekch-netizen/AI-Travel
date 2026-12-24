@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 72" width="320" height="72">
+  <defs>
+    <style>
+      @import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@800;900&amp;display=swap");
+      .title {
+        font-family: "Plus Jakarta Sans", "Montserrat", "Arial Black", sans-serif;
+        font-weight: 900;
+        font-size: 27px;
+        fill: #102434;
+        letter-spacing: -0.01em;
+      }
+      .subtitle {
+        font-family: "Plus Jakarta Sans", "Montserrat", Arial, sans-serif;
+        font-weight: 800;
+        font-size: 13.5px;
+        fill: #007078;
+        letter-spacing: 0.33em;
+      }
+    </style>
+  </defs>
+
+  <!-- Teal Right Mountain Peak -->
+  <polygon points="40,64 57,32 75,64" fill="#007078" />
+
+  <!-- Navy Left Mountain Peak -->
+  <polygon points="5,64 36,18 60,64" fill="#102434" />
+
+  <!-- Tunduk Sun Symbol -->
+  <!-- Horizontal bar -->
+  <rect x="23" y="16.7" width="26" height="2.8" rx="1.4" fill="#CCA373" />
+  <!-- Vertical bar -->
+  <rect x="34.6" y="5" width="2.8" height="26" rx="1.4" fill="#CCA373" />
+  <!-- Ring -->
+  <circle cx="36" cy="18" r="6" stroke="#CCA373" stroke-width="2.8" fill="none" />
+
+  <!-- Typography -->
+  <text x="90" y="36" class="title">AI TRAVEL</text>
+  <text x="90.5" y="57" class="subtitle">KYRGYZSTAN</text>
+</svg>

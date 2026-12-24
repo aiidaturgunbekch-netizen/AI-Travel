@@ -1,0 +1,8 @@
+{
+  "name": "AI Travel Kyrgyzstan",
+  "description": "AI-powered travel planning for Kyrgyzstan. Personalized itinerary in minutes with curated routes, yurt camps, and alpine highlights.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

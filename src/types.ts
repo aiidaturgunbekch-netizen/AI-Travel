@@ -1,0 +1,163 @@
+export type TabType = 'home' | 'explore' | 'my-trip' | 'saved' | 'profile';
+
+export type SubViewType = 'home' | 'planner' | 'my-trip' | 'explore' | 'details' | 'saved' | 'profile';
+
+export interface DayActivity {
+  icon: string;
+  title: string;
+  description: string;
+}
+
+export interface DayItinerary {
+  dayNumber: number;
+  location: string;
+  subtitle: string;
+  image: string;
+  distanceTime: string;
+  approxTravelTime: string;
+  cost: string;
+  dailyBudget: number;
+  accommodation: string;
+  transportation: string;
+  activities: DayActivity[];
+  expanded?: boolean;
+}
+
+export interface DestinationDetail {
+  id: number;
+  name: string;
+  nativeName?: string;
+  region: string;
+  statusBadge?: string;
+  altitude: string;
+  season: string;
+  duration: string;
+  expectedCost: string;
+  description: string;
+  coverImage: string;
+  gallery: string[];
+  guideTips: {
+    photoTip: string;
+    localTip: string;
+  };
+  curatedExperiences: {
+    title: string;
+    duration: string;
+    description: string;
+    tags: string[];
+    image: string;
+    icon?: string;
+  }[];
+  practicalInfo: {
+    roadAccess: string;
+    connectivity: string;
+  };
+  coordinates: string;
+  // Factual verification fields (only shown when verified)
+  rating?: number;
+  reviewCount?: number;
+  isRatingVerified?: boolean;
+  openingHours?: string;
+  isOpeningHoursVerified?: boolean;
+  // Dynamic fields from Gemini & active itinerary context
+  topThingsToSee?: string[];
+  howToGetThere?: string;
+  approxTravelTimeAndDistance?: string;
+  safetyAndRoadNotes?: string;
+  practicalTips?: string[];
+  photoViewpointIdeas?: string;
+  bestTimeToVisit?: string;
+  previousStop?: string;
+  dayNumber?: number;
+  isAiEnhanced?: boolean;
+  budgetBreakdown?: DestinationBudgetBreakdown;
+}
+
+export interface DestinationBudgetBreakdown {
+  entranceFee?: string;
+  isEntranceFeeVerified?: boolean;
+  transport?: string;
+  meals?: string;
+  accommodation?: string;
+  totalPerPerson?: string;
+  totalGroup?: string;
+  isGroupEstimate?: boolean;
+  notes?: string;
+}
+
+export interface MapStop {
+  id: number;
+  name: string;
+  region: string;
+  coordinates: { x: number; y: number };
+  duration: string;
+  cost: string;
+  altitude: string;
+  bestSeason: string;
+  description: string;
+  image: string;
+  gallery: string[];
+  badges: string[];
+}
+
+export interface RegionCard {
+  id: string;
+  name: string;
+  tag: string;
+  altitude: string;
+  rating: number;
+  image: string;
+  description: string;
+  stopId?: number;
+}
+
+export interface CuratedTrip {
+  id: string;
+  title: string;
+  category: string;
+  days: number;
+  rating: number;
+  reviewsCount: number;
+  pricePerPerson: number;
+  routeSummary: string;
+  highlights: string;
+  maxAlt?: string;
+  stayType?: string;
+  badge?: string;
+}
+
+export interface PlannerFormState {
+  duration: string;
+  daysCount: number;
+  startingLocation: string;
+  budgetTier: string;
+  budgetAmount?: number;
+  currency?: string;
+  isCustomBudget?: boolean;
+  interests: string[];
+  travelCompanions: string;
+  companionsCount: number;
+  preferredTransportation: string;
+  travelStyle: string;
+}
+
+export interface GeneratedItinerary {
+  id: string;
+  title: string;
+  badge: string;
+  routeSummary: string;
+  durationDays: number;
+  travelers: string;
+  travelersCount: number;
+  travelStyle: string;
+  totalDistance: string;
+  totalBudget: number;
+  currency?: string;
+  budgetWarning?: string;
+  perPersonBudget: number;
+  transportationSummary: string;
+  usefulTravelTips?: string[];
+  isAiGenerated?: boolean;
+  isCustomBudget?: boolean;
+  days: DayItinerary[];
+}
